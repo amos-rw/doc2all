@@ -36,7 +36,8 @@ development life cycle (SDLC)**.
 | [Data model](docs/design/data-model.md) | What is saved, how it connects, when it is removed |
 | [Server interfaces](docs/design/server-interfaces.md) | Every call the browser can make, who may make it, what is checked |
 | [Development plan](docs/development.md) | Tools, code reused from our earlier project, build order |
-| Security testing: [upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md), [clean](docs/testing/clean.md), [scan to text](docs/testing/scan-to-text.md), [black out](docs/testing/blackout.md) | What was attacked, what was found and fixed, what is open |
+| Security testing: [upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md), [clean](docs/testing/clean.md), [scan to text](docs/testing/scan-to-text.md), [black out](docs/testing/blackout.md), [threats of Usman and Niaz](docs/testing/paper-threats.md) | What was attacked, what was found and fixed, what is open |
+| [Threat model](docs/threat-model/README.md) | 36 threats with STRIDE and DREAD, linked to requirements, design and tests |
 | [Concept](docs/01-concept.md) | The first idea, in one page |
 
 ## Tools
@@ -90,6 +91,7 @@ the demo again.
 | See every page without the server | `npm.cmd --prefix frontend run demo` |
 | Use only the real server | set `VITE_API` to `server` before starting the pages |
 | Test the server and its protections | `.venv\Scripts\python backend\manage.py test core files` |
+| Check the threat model and print its coverage | `.venv\Scripts\python backend\manage.py check_threat_model` |
 | Check that no audit line was altered | `.venv\Scripts\python backend\manage.py check_audit` |
 | Check the demo server against the design | `npm.cmd --prefix frontend test` |
 

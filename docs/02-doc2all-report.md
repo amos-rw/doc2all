@@ -2,7 +2,7 @@
 
 ## Abstract
 
-Document converters and scanners ask users to trust them with private files, and they rarely check the file they receive or tell the user what happened to it. Doc2All is a web application that scans, converts and cleans documents, and gives the user a safety report as proof. It checks a file before opening it, removes hidden data and macros, can black out personal data, and records when the file is deleted. The work follows the software development life cycle, and every phase has its own security activity and its own evidence. This report sets out why security matters, the objectives, and what Doc2All must do and protect: 12 features, 11 non-functional requirements, 29 security requirements that can each be tested, and 18 abuse cases that describe how someone could misuse the application. **Keywords:** document security, secure file handling, secure software development life cycle, security requirements, abuse cases.
+Document converters and scanners ask users to trust them with private files, and they rarely check the file they receive or tell the user what happened to it. Doc2All is a web application that scans, converts and cleans documents, and gives the user a safety report as proof. It checks a file before opening it, removes hidden data and macros, can black out personal data, and records when the file is deleted. The work follows the software development life cycle, and every phase has its own security activity and its own evidence. This report sets out why security matters, the objectives, and what Doc2All must do and protect: 12 features, 11 non-functional requirements, 31 security requirements that can each be tested, and 18 abuse cases that describe how someone could misuse the application. The design is a threat model built with the method of Usman and Niaz (2018): 36 threats classified with STRIDE and rated with DREAD, and the share of threats handled in requirements, design and testing measured by the application itself. **Keywords:** document security, secure file handling, secure software development life cycle, security requirements, abuse cases, threat modeling, STRIDE, DREAD.
 
 ## 1. Introduction
 
@@ -185,6 +185,15 @@ Each requirement says how it is checked. The values in **bold** are the limits t
 | SR-23 | Debug mode is off in deployment, and errors shown to users reveal no internal details. | Trigger an error on the deployed site: a plain message only. |
 | SR-24 | Before release, no known **high or critical** vulnerability remains in the code or its dependencies. | Code scan, dependency scan and dynamic scan reports. |
 
+**Input and output**
+
+These two were added when the threat model of section 4.9 showed that no requirement covered cross-site scripting or SQL injection.
+
+| ID | Requirement | How it is checked |
+| --- | --- | --- |
+| SR-30 | Text that comes from a user or a file (names, findings, report lines) is shown as text, never as markup. A file name loses folders, control characters and the characters `< > : " \| ? *` at upload, and the download header carries only safe letters plus the full name encoded. | Upload a name with markup and quotes: it comes back cleaned, the header holds no `<` or `"`, and no screen inserts text as markup. |
+| SR-31 | Ids and choices reach the database only as parameters, never as part of a query. Every id, action and choice is checked on the server against the allowed values, whatever the browser sends; unknown fields are ignored. | Send injection text in every id and choice: an unknown id or a refusal, never an error or a change. No raw SQL in the code. |
+
 ### 3.6 Abuse cases
 An abuse case is a story of someone misusing the app. Each one is matched to the requirements that stop it and to the test that checks it.
 
@@ -221,7 +230,7 @@ Each feature points to the requirements that protect it.
 | Clean (FR-05) | SR-15 |
 | Black out (FR-06) | SR-16 |
 | Report and history (FR-07, FR-08) | SR-04, SR-05, SR-18, SR-19, SR-20 |
-| Whole system | SR-06, SR-21, SR-22, SR-23, SR-24 |
+| Whole system | SR-06, SR-21, SR-22, SR-23, SR-24, SR-30, SR-31 |
 
 ## 4. Design
 
@@ -269,6 +278,9 @@ Each row names a part of the diagram, the threats there, the protection, and the
 | Where | Threat | Protection | Comes from |
 | --- | --- | --- | --- |
 | Browser<br>S | Anyone can pretend to be a user, or send anything at all. | The server trusts nothing from the browser. Type, size, owner and role are checked again. | SR-07, SR-08 |
+| Screens · Text from names and files<br>T, I, E | A file name or text found in a file is shown as markup and runs a script in the user's browser. | Names are cleaned at upload. The screens show text only as text. A download is an attachment with a sandbox policy and a safe header. | SR-21, SR-30 |
+| Server · Ids and choices<br>T, I, E | Text in an id or a choice changes a database query, or sets what only the server decides. | Only parameters reach the database. Every id and choice is checked against allowed values; unknown fields are ignored. | SR-04, SR-31 |
+| Server · Keys and settings<br>I, E | Keys are read from the code or the repository. Error pages show paths, versions or stack traces. | Keys come from the environment and never enter the repository. Debug is off outside development, and errors are one plain sentence. | SR-22, SR-23 |
 | Step 1 · Sign-in details<br>S, I | Someone tries many passwords, or reads one on its way. | 12 or more characters, stored as slow salted hashes. Lock for 15 minutes after 5 failures. HTTPS only. | SR-01, SR-02, SR-21, AC-07 |
 | Step 1 · Sign-in and sessions<br>S, R | An old or stolen session keeps working, and nobody can tell who signed in. | Sessions end after 30 minutes idle and on sign-out. Every sign-in is logged. | SR-03, SR-20, AC-08 |
 | Step 2 · Second step and passkeys<br>S, E | A stolen or phished password is enough to sign in. A fake site collects a code. | A second step is always required. A passkey works only on our own domain and never leaves the device. The server keeps only a public key. | SR-21, SR-27, SR-28, AC-14, AC-16 |
@@ -288,7 +300,7 @@ Each row names a part of the diagram, the threats there, the protection, and the
 | Step 8 · Report and download<br>I | A stranger or another user downloads a file. | Signed-in request, owner check, random ids. HTTPS with security headers. | SR-04, SR-11, SR-21, AC-01, AC-02 |
 | Step 10 · Audit log<br>T, R, I | A log line is edited or deleted. Document text leaks into the logs. | Users cannot change the log, the application can only add to it, and a changed line shows. Logs and error messages never hold document content. | SR-19, SR-20, AC-11 |
 
-All 18 abuse cases and 26 of the 29 security requirements are placed in this table. SR-22, SR-23 and SR-24 (secrets, debug mode and scans) apply to the whole build and release, so they are handled in sections 5, 6 and 7.
+All 18 abuse cases and 30 of the 31 security requirements are placed in this table. SR-24 (no known high or critical vulnerability) applies to the whole release, so it is handled by the scans of sections 6 and 7.
 
 ### 4.6 Screens
 
@@ -363,7 +375,34 @@ All 18 abuse cases are linked to at least one call.
 
 Two limits are accepted. For an account that uses only emailed codes, a person who controls the mailbox can reset the password and sign in, so a passkey is recommended. A person who forgets the password and loses every passkey cannot reset it, so a second passkey is recommended too.
 
+### 4.9 Threat model with STRIDE and DREAD
+
+Usman and Niaz (2018) propose a threat-modeling process for web applications that runs beside the normal life cycle: set the security objectives, describe and break down the application, list and classify the threats with STRIDE, rate them with DREAD, draw threat trees for the worst ones, list the vulnerabilities, and then measure how many threats each phase handles. In their case study only 22.73% of the threats were handled in requirements, design and testing. Doc2All applies the same process, and the application checks it itself: the model is a file in the repository, [`docs/threat-model/threat-model.json`](threat-model/threat-model.json), and the command `python manage.py check_threat_model` fails when a threat loses its requirement, its design row or its test.
+
+**Security objectives.** Confidentiality, integrity, availability, authentication, authorization and accountability. The paper used confidentiality, integrity, authentication and authorization; Doc2All adds availability, because one file can stop a converter, and accountability, because the safety report and the audit log are its proof.
+
+**Application decomposition.** Nine entry points (the web port, upload, job choices, look-inside calls, ids in addresses, sign-in, administrator pages, file content given to a processing program, and the disk), seven exit points (download, report, look-inside answers, history, error answers, emails, logs) and eight protected resources (documents, personal details inside them, accounts, the server and its programs, keys, the audit log, safety reports, and availability). Four roles and seven external dependencies are listed with them.
+
+**Threats.** The paper's 21 threats are all applied to Doc2All (T-01 to T-21), and 15 threats that come from handling documents are added (D-01 to D-15), such as a program renamed as a document, a bomb, a macro that survives cleaning or a black box that only covers text. Each threat has STRIDE letters, entry points, protected resources, requirements, one design row of section 4.5, its tests and its status.
+
+**DREAD.** Each threat is rated 1 (low) to 3 (high) for damage, reproducibility, exploitability, affected users and discoverability. A total of 12 to 15 is high, 8 to 11 medium, 5 to 7 low. <!--DREAD-COUNTS--> Table 4.1 lists them all. Every high-risk threat is either tested now or waits for a named later step: accounts (step 5), the administrator pages (step 6) or the check of the deployed site (step 8).
+
+<!--DREAD-TABLE-->
+
+**Threat trees.** Figure 4.11 has three trees show how an attacker could reach a goal and what stops each branch: reading another person's document (D-08), running code on the server through a file (D-03), and running a script in another person's browser (T-01).
+
+<!--TREES-->
+
+**Vulnerabilities.** The paper's 19 vulnerabilities were checked against Doc2All. One was present: a file name went unchanged into the download header (vulnerability 1, non-validated input in the output stream). It is fixed (SR-30). The others are absent by design, planned with accounts, or checked at deployment.
+
+**Coverage.** The paper measures the share of threats handled in each phase as handled ÷ total × 100. The application computes it from the model (Figure 4.12).
+
+<!--COVERAGE-->
+
+Applying the method changed the project in three ways. It found two threats that no requirement covered, cross-site scripting and SQL injection, which became SR-30 and SR-31 with three design rows; it found one real vulnerability, which was fixed and tested; and it turned the threat list into a test, so coverage cannot fall without the tests failing. The threats that are not fully tested yet wait for accounts, the administrator pages or the deployed site, and each one says which.
+
 ## References
 - Humayun, M., Jhanjhi, N. Z., Almufareh, M. F., & Khalil, M. I. (2022). Security threat and vulnerability assessment and measurement in secure software development. *Computers, Materials & Continua*, 71(3). https://doi.org/10.32604/cmc.2022.019289
 - Saeed, V. A., & Asaad, R. R. (2022). Cyber security threats, vulnerability, challenges with proposed solution. *Applied Computing Journal*, 2(4), 227-244. https://doi.org/10.52098/acj.202260
+- Usman, S., & Niaz, H. (2018). Building secure web-applications using threat model. *International Journal of Information Technology and Computer Science*, 10(3), 52-62. https://doi.org/10.5815/ijitcs.2018.03.06
 - Bertino, E., Martino, L., Paci, F., & Squicciarini, A. (2010). *Security for Web Services and Service-Oriented Architectures*. Springer. https://doi.org/10.1007/978-3-540-87742-4

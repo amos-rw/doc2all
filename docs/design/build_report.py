@@ -2,10 +2,13 @@
 and the static cat drawing (docs/design/doc2all-cat.html).
 The same HTML is the artifact preview and, printed with headless Chrome, the PDF."""
 import re
+import sys
 import pathlib
 import markdown
 
 root = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root / "backend"))
+from core import threat_model as tm  # noqa: E402  the threat model of section 4.9 (Usman and Niaz, 2018)
 md_text = (root / "docs" / "02-doc2all-report.md").read_text(encoding="utf-8")
 cat_html = (root / "docs" / "design" / "doc2all-cat.html").read_text(encoding="utf-8")
 
@@ -62,6 +65,35 @@ extra_css = """
 @media (max-width:640px){.checks ol{grid-template-columns:minmax(0,1fr);grid-auto-flow:row;grid-template-rows:none}.calls table{min-width:560px}}
 @media print{.checks ol{font-size:9.5pt;gap:2.5mm 8mm;margin-top:4mm}.calls td{font-size:8.4pt;padding:1.6mm 2.5mm 1.6mm 0}.calls code{font-size:7.4pt}.calls .tag{font-size:6.8pt;padding:0 1.4mm}.calls thead{display:table-header-group}}
 
+/* section 4.9: DREAD table, threat trees, coverage */
+.dread td{padding:6px 8px 6px 0;font-size:12px}
+.dread td.dr{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}.dread td.dr b{color:var(--head);margin-left:6px}
+.dread td.st small{display:block;color:var(--muted);font-size:10.5px;line-height:1.35}
+.risk{display:inline-block;border-radius:999px;padding:1px 8px;font-size:10px;font-weight:800;letter-spacing:.04em}
+.risk.hi{background:#FDE4E4;color:#B3261E}.risk.me{background:#FFF1D6;color:#9A5B00}.risk.lo{background:#E3F6EC;color:#16794A}
+.tcap{font-size:12.5px;color:var(--muted);text-align:center;margin:8px 0 0}
+.trees{margin:18px 0 8px;display:grid;gap:14px;break-inside:avoid}
+.tree{border:1.5px solid var(--rule);border-radius:12px;padding:12px 14px;break-inside:avoid}
+.goal{font-weight:800;color:var(--head);font-size:14px;display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.goal span{background:var(--warn);color:#fff;border-radius:8px;padding:2px 8px;font-size:11px}
+.branches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.bn{font-weight:700;color:var(--blue);font-size:12.5px;border-bottom:2px solid var(--blue-soft);padding-bottom:4px;margin-bottom:6px}
+.branch ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.branch li{font-size:11.5px;line-height:1.4;border-left:3px solid var(--warn);padding-left:8px}
+.branch li b{display:block;color:var(--head);font-weight:700}.branch li i{display:block;color:var(--safe);font-style:normal;font-weight:500}
+.trees figcaption,.cover-fig figcaption{font-size:12.5px;color:var(--muted);text-align:center}
+.cover-fig{margin:18px 0 12px;break-inside:avoid}
+.cv{display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:center;margin:8px 0}
+.cvn{font-weight:700;color:var(--head);font-size:13px}
+.cvb{display:grid;gap:4px}
+.bar0,.bar1{height:20px;border-radius:6px;position:relative;min-width:60px}
+.bar0{background:#C9D6EA}.bar1{background:var(--blue)}
+.bar0 span,.bar1 span{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:800;color:var(--head)}.bar1 span{color:#fff}
+.cvkey{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0 6px}
+.cvkey span{width:14px;height:10px;border-radius:3px;display:inline-block}.cvkey .k0{background:#C9D6EA}.cvkey .k1{background:var(--blue);margin-left:14px}
+@media (max-width:640px){.branches{grid-template-columns:minmax(0,1fr)}}
+@media print{.dread td{font-size:8.3pt;padding:1.2mm 2mm 1.2mm 0}.dread thead{display:table-header-group}.branch li{font-size:8.2pt}.bn{font-size:8.8pt}.goal{font-size:10pt}}
+
 /* section 4.6: screen map and full-size screens */
 .smap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 16px;margin-top:16px}
 .sgrp-t{font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--blue);margin-bottom:6px}
@@ -86,7 +118,7 @@ PLAN = [
     ("1", "Introduction", "The problem, why security matters, and security in every step of the life cycle"),
     ("2", "Objectives", "The general objective and the specific objectives, in the order the system is built"),
     ("3", "Requirements", "Functional, non-functional and security requirements, abuse cases and traceability"),
-    ("4", "Design", "The threat model (data-flow diagram, trust boundaries, threats and protections), the screens, the data model and the server interfaces"),
+    ("4", "Design", "The threat model (data-flow diagram, trust boundaries, threats and protections, STRIDE and DREAD, coverage), the screens, the data model and the server interfaces"),
     ("5", "Implementation", "Secure coding rules and the features, built one after another"),
     ("6", "Testing", "One test per abuse case, code, dependency and dynamic scans, fixes and retests"),
     ("7", "Deployment", "The hardening checklist for going live"),
@@ -150,6 +182,10 @@ def render(text):
     h = re.sub(r"<li>(.*?)</li>", lambda m: "<li><div>" + m.group(1) + "</div></li>", h, flags=re.S)
     h = h.replace("<table>", '<div class="tw"><table>').replace("</table>", "</table></div>")
     h = h.replace("<!--SDLC-DIAGRAM-->", FIGURE)
+    if "<!--DREAD-TABLE-->" in h:
+        h = h.replace("<!--DREAD-COUNTS-->", dread_counts())
+        for mark, block in (("<!--DREAD-TABLE-->", dread_table()), ("<!--TREES-->", trees_figure()), ("<!--COVERAGE-->", coverage_figure())):
+            h = re.sub(rf"<p>\s*{mark}\s*</p>|{mark}", lambda _m: block, h)
     return h
 
 
@@ -161,6 +197,67 @@ def refs_html(text):
         i = re.sub(r"(https?://\S+)", r'<a href="\1">\1</a>', i)
         out.append(f"<li>{i}</li>")
     return "<ul class=\"refs\">" + "".join(out) + "</ul>"
+
+
+MODEL = tm.load()
+NUMBERS = tm.coverage(MODEL)
+LEVEL_CLASS = {"High": "hi", "Medium": "me", "Low": "lo"}
+STATUS = {"built": "Tested", "partly": "Partly tested", "planned": "Planned"}
+
+
+def dread_counts():
+    risk = NUMBERS["by_risk"]
+    return f"Of the {NUMBERS['threats']} threats, {risk['High']} are high, {risk['Medium']} medium and {risk['Low']} low."
+
+
+def dread_table():
+    """Every threat with its STRIDE letters, DREAD score and state, highest risk first (Table 4.1)."""
+    rows = []
+    for t in sorted(MODEL["threats"], key=lambda t: (-tm.dread(t)[0], t["id"])):
+        score, level = tm.dread(t)
+        state = STATUS[t["status"]] + (f'<small>{t["open"]}</small>' if t.get("open") else "")
+        rows.append(f'<tr><td class="idc"><span class="pill">{t["id"]}</span></td><td>{t["name"]}</td><td>{", ".join(t["stride"])}</td>'
+                    f'<td class="dr">{"·".join(map(str, t["dread"]))}<b>{score}</b></td><td><span class="risk {LEVEL_CLASS[level]}">{level}</span></td>'
+                    f'<td class="st">{state}</td></tr>')
+    return ('<div class="tw dread"><table><thead><tr><th>Id</th><th>Threat</th><th>STRIDE</th><th>DREAD</th><th>Risk</th><th>State</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div><p class="tcap">Table 4.1 · The {NUMBERS["threats"]} threats, highest risk first. '
+            'T: from the paper; D: from handling documents. DREAD: damage · reproducibility · exploitability · affected users · discoverability, then the total.</p>')
+
+
+def trees_figure():
+    """The three threat trees, each goal above its branches and what blocks every leaf (Figure 4.11)."""
+    out = ['<figure class="trees">']
+    for tree in MODEL["trees"]:
+        out.append(f'<div class="tree"><div class="goal"><span>{tree["threat"]}</span>{tree["goal"]}</div><div class="branches">')
+        for branch in tree["children"]:
+            leaves = "".join(f'<li><b>{leaf["node"]}</b><i>{leaf["blocked_by"]}</i></li>' for leaf in branch["children"])
+            out.append(f'<div class="branch"><div class="bn">{branch["node"]}</div><ul>{leaves}</ul></div>')
+        out.append("</div></div>")
+    out.append("<figcaption>Figure 4.11 · Threat trees. Each leaf is one way to reach the goal; the line below it is what blocks it.</figcaption></figure>")
+    return "".join(out)
+
+
+def coverage_figure():
+    """The paper's measure, before and after applying the method (Figure 4.12)."""
+    bars = []
+    for phase in ("requirements", "design", "testing"):
+        before, now = NUMBERS[f"{phase}_before"], NUMBERS[phase]
+        bars.append(f'<div class="cv"><div class="cvn">{phase.capitalize()}</div><div class="cvb">'
+                    f'<div class="bar0" style="width:{before["percent"]}%"><span>{before["handled"]}/{before["total"]} · {before["percent"]:.2f}%</span></div>'
+                    f'<div class="bar1" style="width:{now["percent"]}%"><span>{now["handled"]}/{now["total"]} · {now["percent"]:.2f}%</span></div></div></div>')
+    req, des, tst = (NUMBERS[k]["percent"] for k in ("requirements", "design", "testing"))
+    waiting = NUMBERS["threats"] - NUMBERS["testing"]["handled"]
+    return (f'<figure class="cover-fig">{"".join(bars)}<div class="cvkey"><span class="k0"></span>Before applying the method '
+            f'<span class="k1"></span>Now</div><figcaption>Figure 4.12 · % threats handled in each phase = handled ÷ total × 100 '
+            f'(Usman and Niaz, 2018). In their case study each phase handled 22.73%.</figcaption></figure>'
+            '<div class="tw"><table><thead><tr><th>Hypothesis of the paper</th><th>Measured in Doc2All</th><th>Result</th></tr></thead><tbody>'
+            f'<tr><td>H1: every threat is stated as a requirement</td><td>Before: {NUMBERS["requirements_before"]["handled"]} of {NUMBERS["threats"]} threats had a requirement '
+            f'({NUMBERS["security_requirements_before"]} requirements). Now: {NUMBERS["requirements"]["handled"]} of {NUMBERS["threats"]} ({NUMBERS["security_requirements"]} requirements).</td>'
+            f'<td>Held only after SR-30 and SR-31 were added</td></tr>'
+            f'<tr><td>H2: what requirements handle, design handles too</td><td>Requirements {req:.2f}%, design {des:.2f}%</td><td>{"Holds" if req == des else "Does not hold"}</td></tr>'
+            f'<tr><td>H3: what requirements handle, tests handle too</td><td>Requirements {req:.2f}%, testing {tst:.2f}%</td>'
+            f'<td>{"Holds" if req == tst else f"Not yet: {waiting} threats wait for accounts and the administrator pages"}</td></tr>'
+            '</tbody></table></div>')
 
 
 def png_size(path):
@@ -334,7 +431,7 @@ strong{{color:var(--head)}}
   <p class="sub">Scan, convert and clean your documents safely</p>
   <div class="bar-accent"></div>
   <p class="who">Amos Ishimwe</p>
-  <p class="meta">Student number 223019604<br>24 November 2026<br>Source code: <a href="https://github.com/amos-rw/doc2all">github.com/amos-rw/doc2all</a></p>
+  <p class="meta">Student number 223019604<br>15 December 2026<br>Source code: <a href="https://github.com/amos-rw/doc2all">github.com/amos-rw/doc2all</a></p>
 </section>
 
 <article class="paper doc">

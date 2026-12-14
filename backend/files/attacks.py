@@ -230,7 +230,7 @@ def pdf_locked():
     from pypdf import PdfReader, PdfWriter
 
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf_pages())))
-    writer.encrypt(user_password="secret", owner_password="owner", algorithm="RC4-128")
+    writer.encrypt(user_password="secret", owner_password="owner", algorithm="RC4-128")  # made-up test password
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()

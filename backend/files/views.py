@@ -6,6 +6,7 @@ import re
 import tempfile
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from django.conf import settings
 from django.http import FileResponse
@@ -174,6 +175,13 @@ def delete_file(request, file_id):
     return Response({"deletedAt": _ms(timezone.now())})
 
 
+def attachment(name):
+    """The download header. The plain name keeps only safe letters; the full name goes encoded in filename*, so no
+    character from a file name can end the header or be read as markup (paper finding 1)."""
+    plain = re.sub(r"[^A-Za-z0-9 ._()-]", "_", name).strip() or "download"
+    return f"attachment; filename=\"{plain}\"; filename*=utf-8''{quote(name, safe='')}"
+
+
 @api_view(["GET"])
 def download(request, file_id):
     storage.purge_expired()
@@ -182,7 +190,8 @@ def download(request, file_id):
         content = open(storage.path_of(record), "rb")
     except FileNotFoundError:
         raise Problem(404, "not_found", "This file was deleted.") from None
-    response = FileResponse(content, as_attachment=True, filename=record.shown_name, content_type=TYPES.get(record.kind, "application/octet-stream"))
+    response = FileResponse(content, content_type=TYPES.get(record.kind, "application/octet-stream"))
+    response["Content-Disposition"] = attachment(record.shown_name)
     response["Content-Security-Policy"] = "default-src 'none'; sandbox"  # shown by mistake, it can run nothing
     audit.record("Download", target=record.id)
     return response

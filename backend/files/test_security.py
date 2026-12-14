@@ -648,6 +648,18 @@ class BlackoutTests(FilesCase):
         self.assertEqual(body, b"")
         self.assertIn("Searched again: a detail is still there", self.titles(report))
 
+    def test_a_long_text_does_not_hold_the_finder(self):
+        """Finding 1: 50 KB of letters with no @ held the email pattern for 55 seconds. Now 1 MB takes about one."""
+        sys.path.insert(0, str(Path(__file__).parent))
+        try:
+            import blackout
+        finally:
+            sys.path.pop(0)
+        for text in ("a" * 1_000_000, "a@" + "a." * 500_000, "a@" * 500_000):
+            started = time.monotonic()
+            blackout.find_in(text)
+            self.assertLess(time.monotonic() - started, 10)
+
     def test_bad_choices_are_refused(self):
         file = self.upload("letter.docx", attacks.docx_with_personal_details()).json()
         for chosen in ("m1", ["../m1"], ["m0"], [1], ["m1"] * 201):

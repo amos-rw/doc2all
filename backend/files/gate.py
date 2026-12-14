@@ -33,9 +33,12 @@ class Refused(Exception):
 
 
 def clean_name(name):
-    """A name fit to show: no folders, no control characters, not too long."""
+    """A name fit to show and to save: no folders, no control characters, no characters a file system refuses, not
+    too long."""
     name = PurePath(str(name).replace("\\", "/")).name
-    name = "".join(c for c in name if c.isprintable()).strip() or "file"
+    name = "".join(c for c in name if c.isprintable()).strip()
+    # Characters no file system accepts, and that markup or a header could misread, become "_" (paper finding 1)
+    name = "".join("_" if c in '<>:"|?*' else c for c in name).strip(" .") or "file"
     if len(name) <= 120:
         return name
     suffix = PurePath(name).suffix[:10]
