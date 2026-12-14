@@ -1,11 +1,14 @@
 """The one door for files. The server decides the type from the name and the first bytes, never the browser.
 
-Adapted from the upload checks of Cohortly. Word and PowerPoint files are also looked into (inspect_office).
-PDF pages are not counted yet: that comes with the PDF work.
+Adapted from the upload checks of Cohortly. Word and PowerPoint files are also looked into (inspect_office), and a
+PDF is opened by a separate limited program (core/tools.py, render_pdf.py) before it is accepted.
 """
-from pathlib import PurePath
+import tempfile
+from pathlib import Path, PurePath
 
 from django.conf import settings
+
+from core import tools
 
 from . import inspect_office
 
@@ -17,9 +20,9 @@ FIRST_BYTES = {
     "jpg": b"\xff\xd8\xff",
 }
 # What can be done today, and what is still being built, for each kind of file.
-READY = {"docx": ["convert"], "pptx": ["convert"], "pdf": [], "png": [], "jpg": []}
+READY = {"docx": ["convert"], "pptx": ["convert"], "pdf": ["convert"], "png": [], "jpg": []}
 SOON = {
-    "docx": ["clean", "blackout"], "pptx": ["clean", "blackout"], "pdf": ["convert", "clean", "scan", "blackout"],
+    "docx": ["clean", "blackout"], "pptx": ["clean", "blackout"], "pdf": ["clean", "scan", "blackout"],
     "png": ["clean", "scan"], "jpg": ["clean", "scan"],
 }
 
@@ -59,4 +62,20 @@ def check(upload):
             inspect_office.check(upload, kind, name)
         except inspect_office.Refused as refusal:
             raise Refused(str(refusal)) from None
+    if kind == "pdf":
+        _look_inside_pdf(upload)
     return name, kind
+
+
+def _look_inside_pdf(upload):
+    """Locked, damaged, empty or over 100 pages is refused. A separate limited program opens it, never the server."""
+    with tempfile.TemporaryDirectory(prefix="doc2all-gate-", dir=settings.CONVERTER_WORKDIR or None, ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / "input.pdf"
+        with open(copy, "wb") as target:
+            for chunk in upload.chunks():
+                target.write(chunk)
+        upload.seek(0)
+        try:
+            tools.pdf_pages(copy, folder, timeout=20)
+        except tools.ToolError as refusal:
+            raise Refused(str(refusal)) from None

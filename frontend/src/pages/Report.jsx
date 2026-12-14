@@ -86,7 +86,7 @@ export default function Report() {
         )}
         {!report.fileDeleted && !nothingToDownload && (
           <button className="mbtn wide" onClick={download} disabled={busy}>
-            Download {{ clear: 'clean file', converted: 'PDF' }[report.outcome] || 'file'}
+            Download {{ clear: 'clean file', converted: /\.pdf$/i.test(report.fileName) ? 'images' : 'PDF' }[report.outcome] || 'file'}
           </button>
         )}
         <div className="actr">

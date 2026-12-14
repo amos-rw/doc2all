@@ -18,17 +18,20 @@ from core.errors import Problem
 from . import gate, storage, work
 from .models import Job, StoredFile
 
-TYPES = {"pdf": "application/pdf"}
+TYPES = {"pdf": "application/pdf", "zip": "application/zip"}
 DID = {"convert": "Convert"}
 STEPS = ["I checked what the file really is", "I opened a copy to work on", "Converting", "Checking the result"]
 # kind -> (all is well, title, detail, tag)
 FINDINGS = {
     "converted": (True, "Converted to PDF", "Made from a copy of your file.", "Done"),
+    "pages_drawn": (True, "Pages saved as images: {n}", "Made from a copy of your file. One PNG picture per page, in a .zip file.", "Done"),
+    "only_visible": (True, "Only what shows on the page was kept", "Scripts, attachments, forms and hidden details in the PDF are not in the pictures.", "Left out"),
     "macro": (True, "Macros left out: {n}", "Programs inside the file were never opened.", "Removed"),
     "outside_link": (True, "Outside links blocked: {n}", "The file asked for something from outside. Nothing was fetched.", "Blocked"),
     "outside_field": (True, "Fetching fields blocked: {n}", "The file tried to pull in other text or pictures. It could not.", "Blocked"),
     "not_checked": (False, "Other hidden content not checked yet", "Names, comments and hidden text can still be in the PDF.", "Not checked"),
     "too_long": (False, "This document is longer than 100 pages", "Nothing was made from it.", "Refused"),
+    "too_large": (False, "The pictures of this document would be too large", "Nothing was made from it.", "Refused"),
     "could_not_convert": (False, "This file could not be converted", "It may be damaged or protected by a password.", "Failed"),
     "deleted_meanwhile": (False, "The file was deleted", "Nothing was made from it.", "Stopped"),
 }

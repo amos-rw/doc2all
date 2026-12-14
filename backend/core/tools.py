@@ -205,6 +205,43 @@ def office_convert(source, kind, folder):
     return result
 
 
+_PDF_PROGRAM = Path(__file__).resolve().parent.parent / "files" / "render_pdf.py"
+_PDF_REFUSALS = {
+    2: "This PDF is damaged and could not be read.",
+    3: "This PDF is locked with a password.",
+    4: f"This file has more than {{pages}} pages.",
+    5: "This PDF has no pages.",
+    6: "The pictures of this PDF would be too large.",
+}
+_pdf_at_once = threading.BoundedSemaphore(2)
+PDF_DPI = 150
+PDF_MOST_PIXELS = 12_000_000  # one page: about A3 at 150 dots per inch; a giant page is drawn smaller
+PDF_MOST_BYTES = 200 * 1024 * 1024  # all the pictures of one file together
+
+
+class PdfRefused(ToolError):
+    """The PDF itself was the problem (damaged, locked, too long), not the program."""
+
+
+def pdf_pages(source, folder, render=False, timeout=None):
+    """Checks a PDF, or draws its pages as page-001.png ... into folder/pages. Runs in a separate, limited program
+    (render_pdf.py), never in the server process. Returns the number of pages, or raises PdfRefused or ToolError."""
+    most = settings.MAX_PAGES
+    command = [sys.executable, "-I", str(_PDF_PROGRAM), "render" if render else "check", str(source), str(most)]
+    if render:
+        command += [str(Path(folder) / "pages"), str(PDF_DPI), str(PDF_MOST_PIXELS), str(PDF_MOST_BYTES)]
+    with _pdf_at_once:
+        code, output = run(command, timeout=timeout, folder=folder)
+    if code in _PDF_REFUSALS:
+        refusal = PdfRefused(_PDF_REFUSALS[code].format(pages=most))
+        refusal.reason = {4: "too_long", 6: "too_large"}.get(code, "could_not_convert")
+        raise refusal
+    lines = output.strip().splitlines()
+    if code != 0 or not lines or not lines[-1].isdigit():
+        raise ToolError("This PDF could not be read.")
+    return int(lines[-1])
+
+
 def tesseract(arguments, folder=None):
     """Runs Tesseract with our language files. Returns (exit code, output)."""
     program = find("tesseract")

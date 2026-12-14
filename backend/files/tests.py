@@ -54,18 +54,18 @@ class UploadTests(FilesCase):
         self.assertEqual(self.upload("big.pdf", b"%PDF-1.7 and more").status_code, 400)
 
     def test_saved_under_a_random_name_with_a_random_id(self):
-        first = self.upload("../../letter.pdf", b"%PDF-1.7").json()
-        second = self.upload("letter.pdf", b"%PDF-1.7").json()
+        first = self.upload("../../letter.pdf", attacks.pdf_pages()).json()
+        second = self.upload("letter.pdf", attacks.pdf_pages()).json()
         self.assertEqual(first["name"], "letter.pdf")
         self.assertEqual(len(first["id"]), 22)
         self.assertNotEqual(first["id"], second["id"])
         stored = sorted(p.name for p in self.folder.iterdir())
         self.assertEqual(stored, sorted(StoredFile.objects.values_list("stored_name", flat=True)))
         self.assertTrue(all("letter" not in name for name in stored))
-        self.assertEqual(first["allowed"], [])  # PDF work is not built yet
+        self.assertEqual(first["allowed"], ["convert"])
 
     def test_only_work_that_exists_can_be_started(self):
-        file = self.upload("letter.pdf", b"%PDF-1.7").json()
+        file = self.upload("photo.png", attacks.red_square()).json()  # picture work is not built yet
         self.assertEqual(self.convert(file["id"]).status_code, 400)
         self.assertEqual(self.convert("unknown").status_code, 404)
         self.assertEqual(self.client.get("/api/jobs/unknown").json(), {"error": "not_found", "message": "Not found."})

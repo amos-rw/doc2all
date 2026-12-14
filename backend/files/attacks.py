@@ -164,3 +164,101 @@ def docx_bomb(expanded_mb=600):
 def docx_with_pages(count):
     breaks = '<w:p><w:r><w:t>page</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>' * (count - 1)
     return rebuild("sample-letter.docx", {"word/document.xml": _in_body(breaks)})
+
+
+# ---- PDF trick files. Written by hand so each one is exactly what the test says, and nothing more. ----
+
+def _pdf(objects, trailer_extra=""):
+    """A PDF from object bodies; object 1 must be the catalog."""
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    places = []
+    for number, body in enumerate(objects, start=1):
+        places.append(len(out))
+        body = body.encode("latin-1") if isinstance(body, str) else body
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{place:010d} 00000 n \n".encode() for place in places)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R {trailer_extra}>>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def _stream(data, extra=""):
+    data = data.encode("latin-1") if isinstance(data, str) else data
+    return f"<< /Length {len(data)} {extra}>>\nstream\n".encode() + data + b"\nendstream"
+
+
+_TEXT = "BT /F1 24 Tf 72 720 Td (A made-up page for testing Doc2All) Tj ET"
+_FONT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+
+
+def pdf_pages(count=1, size=(612, 792), content=_TEXT, pictures="", page_extra="", catalog_extra="", more=()):
+    """A plain PDF with `count` pages. `more` are extra objects, numbered from 4 + count * 2."""
+    kids = " ".join(f"{4 + i * 2} 0 R" for i in range(count))
+    objects = [f"<< /Type /Catalog /Pages 2 0 R {catalog_extra}>>", f"<< /Type /Pages /Kids [{kids}] /Count {count} >>", _FONT]
+    for i in range(count):
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {size[0]} {size[1]}] /Contents {5 + i * 2} 0 R "
+                       f"/Resources << /Font << /F1 3 0 R >> /XObject << {pictures} >> >> {page_extra}>>")
+        objects.append(_stream(content))
+    return _pdf([*objects, *more])
+
+
+def pdf_reaching_out(address):
+    """Asks, when opened, to run scripts that call an address, to open the address, to start a program, to open
+    another file at the address, and to draw a picture kept at the address. Objects 6 to 12 follow the one page."""
+    script = f"app.launchURL('{address}/script', true); this.submitForm('{address}/form'); this.getURL('{address}/geturl');"
+    picture = _stream(b"", f"/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                           f"/F << /FS /URL /F ({address}/picture.png) >> ")
+    return pdf_pages(
+        content=_TEXT + " q 100 0 0 100 72 500 cm /Im1 Do Q",
+        pictures="/Im1 10 0 R",
+        catalog_extra="/OpenAction 6 0 R /AcroForm << /Fields [] /NeedAppearances true >> /Names << /JavaScript 8 0 R >> ",
+        page_extra="/AA << /O 7 0 R >> /Annots [9 0 R] ",
+        more=[
+            f"<< /S /JavaScript /JS ({script}) /Next [11 0 R 12 0 R] >>",              # 6: run on opening
+            f"<< /S /URI /URI ({address}/page-open) >>",                               # 7: page opened
+            "<< /Names [(a) 6 0 R] >>",                                                 # 8: document scripts
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 612 792] /A 7 0 R >>",           # 9: a link over the page
+            picture,                                                                    # 10: picture kept outside
+            "<< /S /Launch /F (cmd.exe) /Win << /F (cmd.exe) /P (/c echo hello) >> >>", # 11: start a program
+            f"<< /S /GoToR /F << /FS /URL /F ({address}/other.pdf) >> /D [0 /Fit] >>",  # 12: open another file
+        ])
+
+
+def pdf_locked():
+    """Locked with a password (any password: we never ask for one)."""
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf_pages())))
+    writer.encrypt(user_password="secret", owner_password="owner", algorithm="RC4-128")
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def pdf_damaged():
+    return b"%PDF-1.7\n" + bytes(range(256)) * 40
+
+
+def pdf_without_pages():
+    return _pdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [] /Count 0 >>"])
+
+
+def pdf_page_tree_that_loops():
+    """The list of pages contains itself, which a careless reader follows for ever."""
+    return _pdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >>",
+                 "<< /Type /Pages /Parent 2 0 R /Kids [2 0 R] /Count 1 >>"])
+
+
+def pdf_giant_page():
+    """A page of 5 by 5 metres (the largest a PDF allows): at 150 dots per inch it would take 2.7 GB of memory."""
+    return pdf_pages(size=(14400, 14400))
+
+
+def pdf_picture_bomb(side=20000):
+    """A small file whose one picture, unpacked, is 20000 by 20000 pixels: 1.2 GB, more than a program may use."""
+    row = bytes(side * 3)
+    packer = zlib.compressobj(9)
+    data = b"".join(packer.compress(row) for _ in range(side)) + packer.flush()
+    picture = _stream(data, f"/Type /XObject /Subtype /Image /Width {side} /Height {side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode ")
+    return pdf_pages(content="q 612 0 0 792 0 0 cm /Im1 Do Q", pictures="/Im1 6 0 R", more=[picture])

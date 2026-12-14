@@ -3,6 +3,7 @@ import io
 import logging
 import tempfile
 import threading
+import zipfile
 from pathlib import Path, PurePath
 
 from django.conf import settings
@@ -44,20 +45,15 @@ def run(job_id):
         source = job.file
         _stage(job_id, 1)
         with tempfile.TemporaryDirectory(prefix="doc2all-job-", dir=settings.CONVERTER_WORKDIR or None, ignore_cleanup_errors=True) as folder:
-            copy = Path(folder) / f"input.{source.kind}"
-            removed = neutralize.safe_copy(storage.path_of(source), copy, source.kind)
-            _stage(job_id, 2)
-            pdf = tools.office_convert(copy, "pdf", folder)
-            _stage(job_id, 3)
-            content = pdf.read_bytes()
-            if not content.startswith(b"%PDF"):
-                raise tools.ToolError("No PDF was made.")
-            if len(PdfReader(io.BytesIO(content)).pages) > settings.MAX_PAGES:
-                _finish(job_id, Job.FAILED, "failed", {"too_long": 1}, error="too_long")
-                return
-            _keep(job_id, content, {kind: n for kind, n in removed.items() if n})
+            if source.kind == "pdf":
+                _pdf_to_images(job_id, source, Path(folder))
+            else:
+                _office_to_pdf(job_id, source, Path(folder))
     except (Job.DoesNotExist, StoredFile.DoesNotExist):
         return  # removed from History while we were working
+    except tools.PdfRefused as refusal:
+        reason = getattr(refusal, "reason", "could_not_convert")
+        _finish(job_id, Job.FAILED, "failed", {reason: 1}, error="convert_failed" if reason == "could_not_convert" else reason)
     except (tools.ToolError, neutralize.Unreadable):
         _finish(job_id, Job.FAILED, "failed", {"could_not_convert": 1}, error="convert_failed")
     except Exception:  # anything unexpected still ends the job; the log keeps the details, the user does not see them
@@ -65,15 +61,53 @@ def run(job_id):
         _finish(job_id, Job.FAILED, "failed", {"could_not_convert": 1}, error="internal")
 
 
-def _keep(job_id, content, removed):
+def _office_to_pdf(job_id, source, folder):
+    copy = folder / f"input.{source.kind}"
+    removed = neutralize.safe_copy(storage.path_of(source), copy, source.kind)
+    _stage(job_id, 2)
+    pdf = tools.office_convert(copy, "pdf", folder)
+    _stage(job_id, 3)
+    content = pdf.read_bytes()
+    if not content.startswith(b"%PDF"):
+        raise tools.ToolError("No PDF was made.")
+    if len(PdfReader(io.BytesIO(content)).pages) > settings.MAX_PAGES:
+        _finish(job_id, Job.FAILED, "failed", {"too_long": 1}, error="too_long")
+        return
+    _keep(job_id, content, "pdf", {"converted": 1, **{kind: n for kind, n in removed.items() if n}, "not_checked": 1})
+
+
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def _pdf_to_images(job_id, source, folder):
+    """The pages are drawn by a separate limited program; we only pack the pictures it made into one .zip."""
+    copy = folder / "input.pdf"
+    storage.copy_to(source, copy)
+    _stage(job_id, 2)
+    pages = tools.pdf_pages(copy, folder, render=True, timeout=settings.CONVERTER_TIMEOUT * 3)
+    _stage(job_id, 3)
+    pictures = sorted((folder / "pages").glob("page-*.png"))
+    if len(pictures) != pages or any(p.read_bytes()[:8] != PNG for p in pictures):
+        raise tools.ToolError("The pages could not be drawn.")
+    packed = folder / "pages.zip"  # on disk, not in the server's memory
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_STORED) as box:  # PNG is already compressed
+        for picture in pictures:
+            box.write(picture, picture.name)
+    with open(packed, "rb") as content:
+        _keep(job_id, iter(lambda: content.read(1024 * 1024), b""), "zip", {"pages_drawn": pages, "only_visible": 1})
+
+
+def _keep(job_id, content, kind, found):
+    """`content` is the result's bytes, or chunks of them."""
     with transaction.atomic():
         job = Job.objects.select_related("file").get(pk=job_id)
         if job.file.gone:  # deleted while we were working: keep nothing
             _finish(job_id, Job.FAILED, "failed", {"deleted_meanwhile": 1}, error="deleted")
             return
-        name = f"{PurePath(job.file.shown_name).stem[:100]}.pdf"
-        storage.save([content], shown_name=name, kind="pdf", job=job, delete_after=job.file.delete_after)
-        _finish(job_id, Job.DONE, "converted", {"converted": 1, **removed, "not_checked": 1})
+        stem = PurePath(job.file.shown_name).stem[:100]
+        name = f"{stem}-pages.zip" if kind == "zip" else f"{stem}.pdf"
+        storage.save([content] if isinstance(content, bytes) else content, shown_name=name, kind=kind, job=job, delete_after=job.file.delete_after)
+        _finish(job_id, Job.DONE, "converted", found)
 
 
 def _finish(job_id, status, result, found, error=""):

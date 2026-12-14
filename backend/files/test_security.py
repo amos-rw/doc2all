@@ -171,6 +171,84 @@ class OutsideReachTests(FilesCase):
         self.assertIn("longer than 100 pages", report["findings"][0]["title"])
 
 
+class PdfTests(FilesCase):
+    """PDF to images. AC-03 and AC-05 at upload; AC-05 and AC-06 while the pages are drawn."""
+
+    def refused(self, content, words):
+        response = self.upload("a.pdf", content)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn(words, response.json()["message"])
+        self.assertEqual(StoredFile.objects.count(), 0)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def images(self, content):
+        """Converts; returns (report, list of (page name, width, height))."""
+        job = self.convert(self.upload("a.pdf", content).json()["id"]).json()["id"]
+        report = self.client.get(f"/api/jobs/{job}/report").json()
+        if report["outcome"] != "converted":
+            return report, []
+        download = self.client.get(f"/api/files/{report['resultId']}/download")
+        self.assertEqual(download["Content-Type"], "application/zip")
+        self.assertIn("a-pages.zip", download["Content-Disposition"])
+        pages = []
+        with zipfile.ZipFile(io.BytesIO(b"".join(download.streaming_content))) as box:
+            for name in box.namelist():
+                picture = box.read(name)
+                self.assertTrue(picture.startswith(b"\x89PNG"))
+                pages.append((name, int.from_bytes(picture[16:20], "big"), int.from_bytes(picture[20:24], "big")))
+        return report, pages
+
+    def test_a_pdf_becomes_one_picture_per_page(self):
+        report, pages = self.images(attacks.pdf_pages(3))
+        self.assertEqual([name for name, _w, _h in pages], ["page-001.png", "page-002.png", "page-003.png"])
+        self.assertAlmostEqual(pages[0][1], 1275, delta=1)  # a US letter page at 150 dots per inch
+        self.assertAlmostEqual(pages[0][2], 1650, delta=1)
+        titles = [f["title"] for f in report["findings"]]
+        self.assertIn("Pages saved as images: 3", titles)
+        self.assertIn("Only what shows on the page was kept", titles)
+
+    def test_locked_damaged_empty_and_looping_are_refused_at_upload(self):
+        for label, content, words in (("locked", attacks.pdf_locked(), "locked with a password"),
+                                      ("damaged", attacks.pdf_damaged(), "damaged"),
+                                      ("no pages", attacks.pdf_without_pages(), "damaged"),
+                                      ("pages that loop", attacks.pdf_page_tree_that_loops(), "damaged")):
+            with self.subTest(label):
+                self.refused(content, words)
+
+    def test_over_100_pages_is_refused_at_upload(self):
+        self.refused(attacks.pdf_pages(101), "more than 100 pages")
+
+    def test_scripts_links_programs_and_outside_pictures_reach_nothing(self):
+        with attacks.listener() as (address, seen):
+            report, pages = self.images(attacks.pdf_reaching_out(address))
+            time.sleep(1)  # anything late would still arrive
+        self.assertEqual(report["outcome"], "converted")
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(seen, [])
+
+    def test_a_giant_page_is_drawn_smaller(self):
+        _report, pages = self.images(attacks.pdf_giant_page())
+        _name, width, height = pages[0]
+        self.assertLessEqual(width * height, tools.PDF_MOST_PIXELS)
+
+    def test_a_picture_bomb_stays_within_the_limits(self):
+        started = time.monotonic()
+        report, pages = self.images(attacks.pdf_picture_bomb())
+        self.assertIn(report["outcome"], ("converted", "failed"))  # either way, the server is not harmed
+        self.assertLess(time.monotonic() - started, 60)
+
+    def test_pictures_too_large_in_all_give_nothing(self):
+        with mock.patch.object(tools, "PDF_MOST_BYTES", 50_000):
+            report, _pages = self.images(attacks.pdf_pages(20))
+        self.assertEqual((report["outcome"], report["resultId"]), ("failed", None))
+        self.assertIn("too large", report["findings"][0]["title"])
+
+    def test_the_pdf_is_never_opened_by_the_server_itself(self):
+        """Only the separate program opens it: PDFium is never loaded into the server."""
+        self.images(attacks.pdf_pages())
+        self.assertNotIn("pypdfium2", sys.modules)
+
+
 class ProgramLimitTests(SimpleTestCase):
     """AC-05 and AC-06: a program that runs too long, takes too much, or looks for secrets."""
 
@@ -213,7 +291,7 @@ class LimitTests(FilesCase):
 
     @override_settings(UPLOADS_PER_HOUR=3)
     def test_uploads_in_an_hour(self):
-        codes = [self.upload("a.pdf", b"%PDF-1.7").status_code for _ in range(4)]
+        codes = [self.upload("a.pdf", attacks.pdf_pages()).status_code for _ in range(4)]
         self.assertEqual(codes, [200, 200, 200, 429])
 
     def test_a_huge_request_is_refused_before_it_is_read(self):
@@ -238,7 +316,7 @@ class FormTokenTests(FilesCase):
     def post(self, client, **headers):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
-        return client.post("/api/files", {"file": SimpleUploadedFile("a.pdf", b"%PDF-1.7")}, **headers)
+        return client.post("/api/files", {"file": SimpleUploadedFile("a.pdf", attacks.pdf_pages())}, **headers)
 
     def test_without_the_token_nothing_changes(self):
         stranger = Client(enforce_csrf_checks=True)
@@ -265,7 +343,7 @@ class HeaderTests(FilesCase):
     """SR-21: a download is saved, never run in the page."""
 
     def test_download_headers(self):
-        file = self.upload("a.pdf", b"%PDF-1.7").json()
+        file = self.upload("a.pdf", attacks.pdf_pages()).json()
         response = self.client.get(f"/api/files/{file['id']}/download")
         self.assertTrue(response["Content-Disposition"].startswith("attachment"))
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
@@ -279,7 +357,7 @@ class AuditTests(FilesCase):
     """AC-11 and SR-19, SR-20."""
 
     def do_things(self):
-        file = self.upload("private-diary.pdf", b"%PDF-1.7").json()
+        file = self.upload("private-diary.pdf", attacks.pdf_pages()).json()
         self.upload("virus.pdf", b"MZ")
         self.client.get(f"/api/files/{file['id']}/download").close()
         self.client.delete(f"/api/files/{file['id']}")
@@ -317,7 +395,7 @@ class TimerTests(FilesCase):
     """AC-11: files go after 24 hours although nobody uses the app."""
 
     def test_the_timer_deletes_expired_content(self):
-        file = self.upload("a.pdf", b"%PDF-1.7").json()
+        file = self.upload("a.pdf", attacks.pdf_pages()).json()
         StoredFile.objects.update(delete_after=timezone.now() - timedelta(seconds=1))
         timer.tidy()
         self.assertEqual(list(self.folder.iterdir()), [])

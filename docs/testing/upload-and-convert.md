@@ -49,7 +49,7 @@ were checked to be valid, because the same picture stored inside the file does a
 | No accounts, so no owner check | Anyone using this server sees every file (AC-01, AC-02) | With the accounts |
 | LibreOffice runs under the same user as the server, with no wall around files or network except the ones above | A flaw inside LibreOffice would get that user's access (AC-06, partly open) | A separate runner in a container at deployment |
 | Limits count per network address | Behind one proxy, all users share them | Per user, with the accounts |
-| PDF pages are not counted and pictures are not looked into | No work is done on them yet | With the PDF, clean and scan pieces |
+| PDF pages are not counted and pictures are not looked into | No work is done on them yet | PDF pages: done with [PDF to images](pdf-to-images.md). Pictures: with the clean and scan pieces |
 | The newest audit lines can be cut off unnoticed, and the database account may still change lines | Known limit of the chain | Add-only database account with PostgreSQL |
 | Memory limit on Linux, and the HTTPS settings | Written but never run | Deployment |
 | Names, comments and hidden text stay in the converted PDF | The report says so | The cleaning piece |

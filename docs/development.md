@@ -57,11 +57,13 @@ Protections that need an account, such as the owner check and the limit per user
 | --- | --- | --- |
 | Upload | yes | yes, except what needs accounts |
 | Convert Word and PowerPoint to PDF | yes | yes, except a separate runner (deployment) |
+| Convert PDF to images (one `.zip` of PNG pages) | yes | yes, except a separate runner (deployment) |
 | Download, history, delete, 24-hour timer, audit log | yes | yes, except what needs accounts |
-| Convert PDF to images, clean, scan to text, black out | not yet | |
+| Clean, scan to text, black out | not yet | |
 | Accounts, notices, administrator pages | demo data | |
 
-What was attacked, fixed and left open: [security testing of upload and convert](testing/upload-and-convert.md).
+What was attacked, fixed and left open: [security testing of upload and convert](testing/upload-and-convert.md) and
+[of PDF to images](testing/pdf-to-images.md).
 
 Rules for the next pieces that open files:
 
