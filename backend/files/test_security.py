@@ -2,9 +2,11 @@
 import io
 import os
 import re
+import struct
 import sys
 import time
 import zipfile
+import zlib
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock, skipUnless
@@ -325,7 +327,7 @@ class CleanTests(FilesCase):
     def test_parts_that_nothing_uses_are_always_removed(self):
         report, _download, body = self.cleaned("a.docx", attacks.docx_with_unused_part(), keep=["attached", "author", "history", "comments", "hidden", "previews"])
         self.assertNotIn(b"UNUSED-SECRET", body)
-        self.assertIn("Unused parts removed: 2", self.titles(report))
+        self.assertIn("Unknown or unused parts removed: 2", self.titles(report))
 
     def test_text_hidden_by_a_style_is_found(self):
         style = '<w:style w:type="character" w:styleId="Quiet"><w:name w:val="Quiet"/><w:rPr><w:vanish/></w:rPr></w:style>'
@@ -366,7 +368,7 @@ class CleanTests(FilesCase):
     def test_when_something_is_still_there_nothing_is_given_back(self):
         found = dict.fromkeys(work.GROUP_OF, 0)
         result = {"before": {**found, "macro": 1}, "after": {**found, "macro": 1}, "blocked": {}}
-        with mock.patch.object(tools, "office_clean", return_value=result):
+        with mock.patch.object(tools, "clean_file", return_value=result):
             report, _download, _body = self.cleaned("a.docx", (SAMPLES / "sample-letter.docx").read_bytes())
         self.assertEqual((report["outcome"], report["resultId"]), ("alert", None))
         self.assertIn("Scanned again: something is still there", self.titles(report))
@@ -392,6 +394,67 @@ class CleanTests(FilesCase):
         file = self.upload("a.docx", (SAMPLES / "sample-letter.docx").read_bytes()).json()
         codes = [self.client.get(f"/api/files/{file['id']}/check").status_code for _ in range(3)]
         self.assertEqual(codes, [200, 200, 429])
+
+
+class PictureCleanTests(FilesCase):
+    """SR-15 for pictures: hidden data always goes, camera details are the user's choice, the picture never changes."""
+
+    cleaned = CleanTests.cleaned
+    check = CleanTests.check
+    titles = CleanTests.titles
+
+    def test_the_check_says_what_is_there_and_never_the_values(self):
+        for name, content in (("a.jpg", attacks.jpeg_full_of_details()), ("a.png", attacks.png_full_of_details())):
+            with self.subTest(name):
+                _file, response = self.check(name, content)
+                groups = response.json()["groups"]
+                self.assertEqual([g["key"] for g in groups], ["active", "author"])
+                self.assertEqual(groups[0]["detail"], "1 unknown block, data after the end of the picture")
+                self.assertIn("with a location", groups[1]["detail"])
+                self.assertNotRegex(response.content, SECRETS)
+
+    def test_everything_hidden_goes_and_the_picture_is_the_same(self):
+        report, download, body = self.cleaned("photo.jpg", attacks.jpeg_full_of_details())
+        self.assertEqual(report["outcome"], "clear", report)
+        self.assertEqual(download["Content-Type"], "image/jpeg")
+        self.assertIn("photo-clean.jpg", download["Content-Disposition"])
+        self.assertEqual(body, (SAMPLES / "sample-photo.jpg").read_bytes())  # byte for byte the picture it was
+        titles = self.titles(report)
+        for line in ("Camera, date, place and notes removed: 4", "Unknown or unused parts removed: 1", "Data hidden after the picture removed", "Scanned again"):
+            self.assertIn(line, titles)
+
+    def test_details_stay_only_when_kept_and_hidden_data_goes_anyway(self):
+        report, _download, body = self.cleaned("a.png", attacks.png_full_of_details(), keep=["author", "active"])
+        self.assertIn(b"CAMERA-SECRET", body)
+        self.assertNotIn(b"UNKNOWN-SECRET", body)
+        self.assertNotIn(b"HIDDEN-FILE-SECRET", body)
+        self.assertIn("Camera, date, place and notes kept: 3", self.titles(report))
+
+    def test_padding_inside_blocks_that_are_kept(self):
+        for name, content in (("a.jpg", attacks.jpeg_with_padded_header()), ("a.png", attacks.png_with_padded_block())):
+            with self.subTest(name):
+                report, _download, body = self.cleaned(name, content, keep=["author"])
+                self.assertNotIn(b"PADDED-SECRET", body)
+                self.assertIn("Unknown or unused parts removed: 1", self.titles(report))
+
+    def test_damaged_pictures_are_not_cleaned(self):
+        plain = (SAMPLES / "sample-photo.jpg").read_bytes()
+        for name, content in (("cut.jpg", plain[:5000]), ("wrong-length.jpg", plain[:4] + b"\xff\xff" + plain[6:]),
+                              ("bad-check.png", attacks.red_square()[:-5] + b"xxxxx"), ("no-end.png", attacks.red_square()[:-12])):
+            with self.subTest(name):
+                report, _download, _body = self.cleaned(name, content)
+                self.assertEqual((report["outcome"], report["findings"][0]["title"]), ("failed", "This file could not be cleaned"))
+
+    def test_a_huge_picture_is_never_unpacked(self):
+        """A PNG that says it is 100,000 by 100,000 pixels: only its blocks are read, so it is quick and small."""
+        header = struct.pack(">IIBBBBB", 100_000, 100_000, 8, 2, 0, 0, 0)
+        data = zlib.compress(bytes(50_000_000), 9)
+        content = (b"\x89PNG\r\n\x1a\n" + attacks._png_chunk(b"IHDR", header) + attacks._png_chunk(b"IDAT", data) + attacks._png_chunk(b"IEND", b""))
+        started = time.monotonic()
+        report, _download, body = self.cleaned("big.png", content)
+        self.assertEqual(report["outcome"], "clear")
+        self.assertEqual(len(body), len(content))
+        self.assertLess(time.monotonic() - started, 20)
 
 
 class ProgramLimitTests(SimpleTestCase):

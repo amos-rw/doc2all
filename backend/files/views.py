@@ -22,7 +22,7 @@ from .models import Job, StoredFile
 
 OFFICE_TYPE = "application/vnd.openxmlformats-officedocument"
 TYPES = {"pdf": "application/pdf", "zip": "application/zip", "docx": f"{OFFICE_TYPE}.wordprocessingml.document",
-         "pptx": f"{OFFICE_TYPE}.presentationml.presentation"}
+         "pptx": f"{OFFICE_TYPE}.presentationml.presentation", "png": "image/png", "jpg": "image/jpeg"}
 DID = {"convert": "Convert", "clean": "Clean"}
 DOING = {"clean": "Cleaning hidden data", "convert": "Converting"}
 STEPS = ["I checked what the file really is", "I opened a copy to work on", None, "Checking the result"]  # None: what this job does
@@ -36,6 +36,7 @@ _CLEANED = {
     "hidden_slides": ("Hidden slides", "Slides that were in the file but not shown.", True),
     "notes": ("Speaker notes", "Notes under the slides.", True),
     "previews": ("Preview pictures", "A small picture of the first page.", True),
+    "photo_details": ("Camera, date, place and notes", "Details the camera or a program stored in the picture.", True),
 }
 # kind -> (all is well, title, detail, tag)
 FINDINGS = {
@@ -50,7 +51,8 @@ FINDINGS = {
     "too_large": (False, "The pictures of this document would be too large", "Nothing was made from it.", "Refused"),
     "could_not_convert": (False, "This file could not be converted", "It may be damaged or protected by a password.", "Failed"),
     "deleted_meanwhile": (False, "The file was deleted", "Nothing was made from it.", "Stopped"),
-    "unused": (True, "Unused parts removed: {n}", "Parts that nothing in the file uses. They never show, but they could carry data.", "Removed"),
+    "unused": (True, "Unknown or unused parts removed: {n}", "Parts the file does not need. They never show, but they could carry data.", "Removed"),
+    "trailing": (True, "Data hidden after the picture removed", "A picture can carry a whole other file after its end.", "Removed"),
     "no_active": (True, "Nothing that runs by itself was found", "No macros, controls or outside links.", "Checked"),
     "rescan_clean": (True, "Scanned again", "Nothing hidden that can run is left.", "Clean"),
     "rescan_problem": (False, "Scanned again: something is still there", "I could not take it out safely. Do not share this file.", "Found"),
@@ -67,6 +69,13 @@ def _many(n, one, more=None):
 
 def _groups(kind, found):
     """What the check screen lists: counts only, never values (SR-19). "active" is always listed."""
+    if kind in ("png", "jpg"):
+        hidden = ", ".join(a for a in (_many(found["unused"], "unknown block"), "data after the end of the picture" if found["trailing"] else "0 ")
+                           if not a.startswith("0 ")) or "None found"
+        details = _many(found["photo_details"], "block of details", "blocks of details") + (", with a location" if found["location"] else "")
+        groups = [("active", "always", "Hidden data that does not belong", hidden, True, True),
+                  ("author", "choice", "Camera, date, place and notes", details, True, found["photo_details"])]
+        return [{"key": key, "rule": rule, "title": title, "detail": detail, "remove": remove} for key, rule, title, detail, remove, count in groups if count]
     active = [_many(found["macro"], "macro or control", "macros or controls"), _many(found["outside_link"], "outside link"),
               _many(found["outside_field"], "fetching field"), _many(found["unused"], "unused part")]
     active = ", ".join(a for a in active if not a.startswith("0 ")) or "None found"
@@ -160,7 +169,7 @@ def check_file(request, file_id):
         copy = Path(folder) / f"input.{record.kind}"
         storage.copy_to(record, copy)
         try:
-            found = tools.office_clean(copy, record.kind, folder)["found"]
+            found = tools.clean_file(copy, record.kind, folder)["found"]
         except tools.ToolError as problem:
             audit.record("Check file", "Failed", record.id)
             raise Problem(400, "unreadable", str(problem)) from None

@@ -378,3 +378,56 @@ def docx_macro_under_another_name():
 def docx_with_unused_part():
     """A part that nothing points to: Word never shows it, but it travels with the file."""
     return rebuild("sample-letter.docx", add={"word/notes-for-me.xml": '<?xml version="1.0"?><n>UNUSED-SECRET</n>', "extra/data.bin": b"UNUSED-SECRET"})
+
+
+# ---- Pictures with hidden details. Every value is made up. ----
+
+def _tiff_with_location():
+    """EXIF data: a camera name and a GPS block (latitude "N")."""
+    camera = b"CAMERA-SECRET\x00"
+    ifd0 = struct.pack(">H", 2) + struct.pack(">HHII", 0x010F, 2, len(camera), 38) + struct.pack(">HHII", 0x8825, 4, 1, 52) + struct.pack(">I", 0)
+    gps = struct.pack(">H", 1) + struct.pack(">HHI", 0x0001, 2, 2) + b"N\x00\x00\x00" + struct.pack(">I", 0)
+    return b"MM\x00\x2a" + struct.pack(">I", 8) + ifd0 + camera + gps
+
+
+def _jpeg_segment(marker, payload):
+    return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+
+HIDDEN_FILE = b"PK\x03\x04" + b"HIDDEN-FILE-SECRET" * 20  # looks like the start of a zip after the end of the picture
+
+
+def jpeg_full_of_details():
+    plain = (SAMPLES / "sample-photo.jpg").read_bytes()
+    extra = (_jpeg_segment(0xE1, b"Exif\x00\x00" + _tiff_with_location())
+             + _jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta>XMP-SECRET</x:xmpmeta>")
+             + _jpeg_segment(0xED, b"Photoshop 3.0\x00IPTC-SECRET")
+             + _jpeg_segment(0xFE, b"COMMENT-SECRET")
+             + _jpeg_segment(0xE9, b"UNKNOWN-SECRET"))
+    return plain[:2] + extra + plain[2:] + HIDDEN_FILE
+
+
+def _png_chunk(name, data):
+    return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+
+def png_full_of_details():
+    plain = red_square(32)
+    after_header = 8 + 25  # signature and IHDR
+    extra = (_png_chunk(b"tEXt", b"Author\x00TEXT-SECRET") + _png_chunk(b"eXIf", _tiff_with_location())
+             + _png_chunk(b"tIME", b"\x07\xea\x01\x01\x00\x00\x00") + _png_chunk(b"prVw", b"UNKNOWN-SECRET"))
+    return plain[:after_header] + extra + plain[after_header:] + HIDDEN_FILE
+
+
+def jpeg_with_padded_header():
+    """The JFIF block, which is always kept, padded with extra bytes after its 14 bytes."""
+    plain = (SAMPLES / "sample-photo.jpg").read_bytes()
+    length = struct.unpack(">H", plain[4:6])[0]
+    payload = plain[6:4 + length] + b"PADDED-SECRET"
+    return plain[:2] + _jpeg_segment(0xE0, payload) + plain[4 + length:]
+
+
+def png_with_padded_block():
+    """A block of fixed size (pixel size, 9 bytes) made longer to carry text."""
+    plain = red_square(32)
+    return plain[:33] + _png_chunk(b"pHYs", struct.pack(">IIB", 2835, 2835, 1) + b"PADDED-SECRET") + plain[33:]

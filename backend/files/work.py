@@ -48,7 +48,7 @@ def run(job_id):
             if source.kind == "pdf":
                 _pdf_to_images(job_id, source, Path(folder))
             else:
-                _office(job, source, Path(folder))
+                _clean_and_convert(job, source, Path(folder))
     except (Job.DoesNotExist, StoredFile.DoesNotExist):
         return  # removed from History while we were working
     except tools.PdfRefused as refusal:
@@ -69,32 +69,34 @@ def _could_not(job_id):
 CLEAN_GROUPS = ("active", "attached", "author", "history", "comments", "hidden", "previews")
 GROUP_OF = {"macro": "active", "outside_link": "active", "outside_field": "active", "unused": "active", "attached": "attached", "author": "author",
             "history": "history", "comments": "comments", "hidden_text": "hidden", "hidden_slides": "hidden", "notes": "hidden",
-            "previews": "previews"}
+            "previews": "previews", "trailing": "active", "photo_details": "author"}
 
 
 def clean_findings(result, keep):
-    """Report lines and outcome from the cleaning program's counts (before, after, blocked)."""
+    """Report lines and outcome from the cleaning program's counts (before, after, blocked). A program counts only
+    what its kind of file can hold, so a missing count is 0."""
     before, after, blocked = result["before"], result["after"], result["blocked"]
     found = {}
     for part in ("macro", "outside_link", "outside_field"):
-        if before[part] or blocked.get(part):
-            found[part] = max(before[part], blocked.get(part, 0))
+        if before.get(part) or blocked.get(part):
+            found[part] = max(before.get(part, 0), blocked.get(part, 0))
     if not found:
         found["no_active"] = 1
-    if before["unused"]:
-        found["unused"] = before["unused"]
+    for part in ("unused", "trailing"):
+        if before.get(part):
+            found[part] = before[part]
     for part, group in GROUP_OF.items():
-        if group != "active" and before[part]:
+        if group != "active" and before.get(part):
             found[f"{'kept' if group in keep else 'removed'}_{part}"] = before[part]
-    left = [part for part, group in GROUP_OF.items() if after[part] and (group == "active" or group not in keep)]
+    left = [part for part, group in GROUP_OF.items() if after.get(part) and (group == "active" or group not in keep)]
     if left:
         found["rescan_problem"] = 1
         return found, "alert"
     found["rescan_clean"] = 1
-    return found, "kept" if "attached" in keep and before["attached"] else "clear"
+    return found, "kept" if "attached" in keep and before.get("attached") else "clear"
 
 
-def _office(job, source, folder):
+def _clean_and_convert(job, source, folder):
     """Clean, convert, or clean and then convert the cleaned copy."""
     kind = source.kind
     working = folder / f"original.{kind}"
@@ -103,7 +105,7 @@ def _office(job, source, folder):
     if "clean" in job.actions:
         cleaned = folder / f"clean.{kind}"
         remove = set(CLEAN_GROUPS) - {"active"} - set(job.keep)
-        found, outcome = clean_findings(tools.office_clean(working, kind, folder, target=cleaned, remove=remove), job.keep)
+        found, outcome = clean_findings(tools.clean_file(working, kind, folder, target=cleaned, remove=remove), job.keep)
         _stage(job.id, 2)
         if outcome == "alert":  # something could not be removed: nothing is given back
             _finish(job.id, Job.FAILED, "alert", found, error="not_clean")

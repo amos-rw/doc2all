@@ -7,7 +7,7 @@ Tested on 14 December 2026 on Windows 11 with Django 5.2 and LibreOffice 26.8.3.
 The attacks are repeated as automated tests in [`backend/files/test_security.py`](../../backend/files/test_security.py)
 (`CleanTests`).
 
-**Done so far: Word and PowerPoint.** Pictures (PNG, JPG) and PDF are cleaned in later steps.
+**Done so far: Word and PowerPoint, and pictures (PNG, JPG).** PDF is cleaned in a later step.
 
 ## How it is built
 
@@ -39,6 +39,20 @@ The attacks are repeated as automated tests in [`backend/files/test_security.py`
 | --- | --- | --- | --- | --- | --- |
 | 1 | A macro stored under the name of a picture (`word/media/picture.png`), recognisable only by its link type | Not found, left in the clean file | Macros and controls are found by their link type as well as by their name | SR-15, AC-06 | `test_a_macro_under_another_name_is_found_and_removed` |
 | 2 | Parts that nothing in the file points to, carrying text | Left in the clean file | Every part that nothing uses is removed, always. Office never shows them, so nothing visible changes | SR-15 | `test_parts_that_nothing_uses_are_always_removed` |
+| 3 | A JPEG whose basic header block (JFIF, always kept) was padded with text | The text stayed | Only the standard 14 bytes are kept; its small preview goes with the camera details; anything more always goes. Same for the Adobe colour block (12 bytes) | SR-15 | `test_padding_inside_blocks_that_are_kept` |
+| 4 | A PNG block of fixed size (pixel size, 9 bytes) made longer to carry text | The text stayed | A block of fixed size with another size is removed; a wrong header makes the file refused | SR-15 | `test_padding_inside_blocks_that_are_kept` |
+
+## Pictures
+
+- A separate program, [`backend/files/clean_picture.py`](../../backend/files/clean_picture.py), reads the picture as a
+  list of blocks and **never decodes it**. The blocks that draw the picture are copied byte for byte: a cleaned picture
+  looks exactly the same, and a picture with nothing hidden comes back identical.
+- Two groups: **hidden data that does not belong** (unknown blocks, anything after the end of the picture) is always
+  removed; **camera, date, place and notes** (EXIF with its preview, XMP, IPTC, comments, PNG text blocks) is the
+  user's choice. The check says when the details hold a location, without showing it.
+- Tried and stopped: a whole file hidden after the end of a JPEG and a PNG (removed); a PNG that says it is
+  100,000 by 100,000 pixels (read in a moment, never unpacked); a cut JPEG, a block with a false length, a PNG with a
+  wrong check value or no end (refused as damaged).
 
 ## Tried and already stopped
 
@@ -58,6 +72,8 @@ The attacks are repeated as automated tests in [`backend/files/test_security.py`
 | --- | --- | --- |
 | Clean files were opened with LibreOffice, not with Microsoft Word or PowerPoint | Word is stricter about the parts of a file | Open the clean samples in Word during testing |
 | Text made invisible by colour (white on white) or a tiny size is not found | It can still be read by copying | Look at with black out, which reads the text |
-| Pictures (PNG, JPG) and PDF are not cleaned yet | Their hidden data stays | Next steps of this piece |
+| PDF is not cleaned yet | Its hidden data stays | Next step of this piece |
+| A colour profile (ICC) in a picture is kept, and it can hold short texts | Removing it would change the colours | Look at the profile's text when black out reads pictures |
+| Data hidden in the picture itself (in its pixels) is not found | Only decoding and redrawing would remove it, which changes the picture | Not planned: the report says only what was checked |
 | The cleaning program runs as the server's user | A flaw in Python's XML reader would get that user's access | The separate runner in a container at deployment |
 | Converting after cleaning still makes the LibreOffice copy in the server process (`neutralize.py`) | It reads our own clean copy, but in the server | Move it into the cleaning program |

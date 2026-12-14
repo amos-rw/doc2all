@@ -59,7 +59,7 @@ export default function Tools() {
       try {
         const saved = await api.upload(chosen)
         setFile(saved)
-        const usual = saved.allowed.includes('convert') ? ['convert', 'clean'] : ['scan']
+        const usual = saved.allowed.includes('convert') ? ['convert', 'clean'] : ['scan', 'clean']
         setActions(usual.filter((action) => saved.allowed.includes(action)))
         setView('pick')
         choices.current = {}

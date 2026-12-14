@@ -243,17 +243,19 @@ def pdf_pages(source, folder, render=False, timeout=None):
     return int(lines[-1])
 
 
-_CLEAN_PROGRAM = Path(__file__).resolve().parent.parent / "files" / "clean_office.py"
+_FILES = Path(__file__).resolve().parent.parent / "files"
+_CLEAN_PROGRAMS = {"docx": "clean_office.py", "pptx": "clean_office.py", "png": "clean_picture.py", "jpg": "clean_picture.py"}
 _clean_at_once = threading.BoundedSemaphore(2)
 
 
-def office_clean(source, kind, folder, target=None, remove=(), timeout=None):
-    """Looks for hidden content in a Word or PowerPoint file, or cleans it into `target`. Runs in a separate, limited
-    program (clean_office.py), never in the server process. Returns its counts; never text from the file."""
+def clean_file(source, kind, folder, target=None, remove=(), timeout=None):
+    """Looks for hidden content in a file, or cleans it into `target`. Runs in a separate, limited program
+    (clean_office.py or clean_picture.py), never in the server process. Returns its counts; never content."""
+    program = str(_FILES / _CLEAN_PROGRAMS[kind])
     if target is None:
-        command = [sys.executable, "-I", str(_CLEAN_PROGRAM), "look", str(source), kind]
+        command = [sys.executable, "-I", program, "look", str(source), kind]
     else:
-        command = [sys.executable, "-I", str(_CLEAN_PROGRAM), "clean", str(source), str(target), kind, ",".join(sorted(remove))]
+        command = [sys.executable, "-I", program, "clean", str(source), str(target), kind, ",".join(sorted(remove))]
     with _clean_at_once:
         code, output = run(command, timeout=timeout, folder=folder)
     lines = output.strip().splitlines()
