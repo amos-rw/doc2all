@@ -181,10 +181,28 @@ def read(path, kind):
     return data, blocks, trailing, location
 
 
+SIZE_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+
+
+def _pixels(blocks, kind):
+    """Width times height, from the header: how much memory a program that draws it would need."""
+    for k, content in blocks:
+        if k != "keep" or isinstance(content, tuple):
+            continue
+        if kind == "png" and content[4:8] == b"IHDR":
+            width, height = struct.unpack(">II", content[8:16])
+            return width * height
+        if kind == "jpg" and len(content) >= 9 and content[1] in SIZE_MARKERS:
+            height, width = struct.unpack(">HH", content[5:9])
+            return width * height
+    return 0
+
+
 def look(path, kind):
     _data, blocks, trailing, location = read(path, kind)
     return {"unused": sum(1 for k, _b in blocks if k == "unknown"), "trailing": int(bool(trailing)),
-            "photo_details": sum(1 for k, _b in blocks if k in ("details", "preview")), "location": int(location)}
+            "photo_details": sum(1 for k, _b in blocks if k in ("details", "preview")), "location": int(location),
+            "pixels": _pixels(blocks, kind)}
 
 
 def clean(path, target, kind, remove):

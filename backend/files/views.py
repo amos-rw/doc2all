@@ -2,6 +2,7 @@
 
 Not yet checked here: who is asking. Accounts bring the sign-in and the owner check.
 """
+import re
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -22,9 +23,10 @@ from .models import Job, StoredFile
 
 OFFICE_TYPE = "application/vnd.openxmlformats-officedocument"
 TYPES = {"pdf": "application/pdf", "zip": "application/zip", "docx": f"{OFFICE_TYPE}.wordprocessingml.document",
-         "pptx": f"{OFFICE_TYPE}.presentationml.presentation", "png": "image/png", "jpg": "image/jpeg"}
-DID = {"convert": "Convert", "clean": "Clean"}
-DOING = {"clean": "Cleaning hidden data", "convert": "Converting"}
+         "pptx": f"{OFFICE_TYPE}.presentationml.presentation", "png": "image/png", "jpg": "image/jpeg",
+         "txt": "text/plain; charset=utf-8"}
+DID = {"convert": "Convert", "clean": "Clean", "scan": "Scan to text", "blackout": "Black out"}
+DOING = {"clean": "Cleaning hidden data", "convert": "Converting", "scan": "Reading the text", "blackout": "Blacking out"}
 STEPS = ["I checked what the file really is", "I opened a copy to work on", None, "Checking the result"]  # None: what this job does
 # kind -> (all is well, title, detail, tag), for each thing the cleaning counts
 _CLEANED = {
@@ -52,6 +54,19 @@ FINDINGS = {
     "could_not_convert": (False, "This file could not be converted", "It may be damaged or protected by a password.", "Failed"),
     "deleted_meanwhile": (False, "The file was deleted", "Nothing was made from it.", "Stopped"),
     "unused": (True, "Unknown or unused parts removed: {n}", "Parts the file does not need. They never show, but they could carry data.", "Removed"),
+    "text_read": (True, "Pages read on our server: {n}", "The file never left Doc2All.", "Done"),
+    "only_picture_read": (True, "Only the picture was read", "Camera details and hidden data were left out of the copy that was read.", "Left out"),
+    "no_text": (True, "No text was found", "The file may hold no text, or be too blurred to read.", "Checked"),
+    "too_big_picture": (False, "This picture is too large to read", "Nothing was made from it.", "Refused"),
+    "too_long_scan": (False, "This document is longer than 20 pages", "Scan up to 20 pages at a time. Nothing was made from it.", "Refused"),
+    "could_not_scan": (False, "The text could not be read", "The file may be damaged.", "Failed"),
+    "blacked": (True, "Details blacked out: {n}", "They are removed from the file, not just covered.", "Removed"),
+    "nothing_chosen": (True, "Nothing was blacked out", "You chose to keep every detail I found.", "Kept"),
+    "left_as_is": (True, "Details you kept: {n}", "They are still in the file, as you chose.", "Kept"),
+    "pages_as_pictures": (True, "Pages turned into pictures: {n}", "The PDF holds only the pictures, so no text is left under the black.", "Done"),
+    "searched_again": (True, "Searched again", "None of the blacked-out details is left anywhere in the file.", "Clean"),
+    "blackout_problem": (False, "Searched again: a detail is still there", "I give nothing back. Try Clean as well, which removes attached files.", "Found"),
+    "could_not_blackout": (False, "The details could not be blacked out", "The file may be damaged.", "Failed"),
     "script": (True, "Scripts and automatic actions removed: {n}", "They could run when the file is opened.", "Removed"),
     "versions": (True, "Earlier versions removed: {n}", "Old content kept at the end of the file, which some readers can bring back.", "Removed"),
     "hidden_layers": (False, "Hidden layers found: {n}", "I cannot take them out of a PDF. Convert to images keeps only what shows.", "Kept"),
@@ -192,6 +207,30 @@ def check_file(request, file_id):
     return Response({"groups": _groups(record.kind, found)})
 
 
+MATCH_LABELS = {"ids": "ID", "phones": "Phone", "emails": "Email"}
+
+
+@api_view(["GET"])
+def file_matches(request, file_id):
+    """Finds ID numbers, phones and emails in a copy, in the separate black out program, for the owner to choose.
+    The values are in this answer only: never saved, never logged, never in the audit line (SR-19)."""
+    record = _live_file(file_id)
+    if record.job or "blackout" not in gate.READY[record.kind]:
+        raise Problem(400, "not_ready", "That cannot be done with this file yet.")
+    limits.count("check", request, settings.CHECKS_PER_HOUR, message="That is a lot of checks in an hour. Try again later.")
+    with tempfile.TemporaryDirectory(prefix="doc2all-check-", dir=settings.CONVERTER_WORKDIR or None, ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / f"input.{record.kind}"
+        storage.copy_to(record, copy)
+        try:
+            found = tools.blackout(copy, record.kind, folder)["matches"]
+        except tools.ToolError as problem:
+            audit.record("Find personal details", "Failed", record.id)
+            raise Problem(400, "unreadable", str(problem)) from None
+    audit.record("Find personal details", target=record.id)
+    matches = [{"id": f"m{n + 1}", "kind": m["kind"], "label": MATCH_LABELS[m["kind"]], "value": m["value"]} for n, m in enumerate(found)]
+    return Response({"title": record.shown_name, "person": "", "matches": matches})
+
+
 @api_view(["POST"])
 def start_job(request):
     data = request.data if isinstance(request.data, dict) else {}
@@ -210,8 +249,17 @@ def start_job(request):
         raise Problem(429, "busy", "This file is already being worked on.")
     if busy.count() >= settings.MAX_ACTIVE_JOBS:
         raise Problem(429, "busy", "Doc2All is busy. Try again in a minute.")
-    actions = [a for a in ("clean", "convert") if a in asked]  # cleaning first, so the PDF is made from the clean copy
-    job = Job.objects.create(file=record, actions=actions, keep=keep if "clean" in actions else [])
+    if "scan" in asked and len(set(asked)) > 1:
+        raise Problem(400, "scan_alone", "Scan to text is done on its own. Start the other work separately.")
+    if data.get("outsideOcr") is True:  # needs a key and the user's consent for this file: not on this server yet (SR-17)
+        raise Problem(400, "not_available", "Reading outside Doc2All is not available. Choose to read it on our server.")
+    blackout = data.get("blackout", [])
+    if not isinstance(blackout, list) or len(blackout) > 200 or not all(isinstance(b, str) and re.fullmatch(r"m[1-9]\d{0,2}", b) for b in blackout):
+        raise Problem(400, "bad_blackout", "The list of things to black out is not right.")
+    # clean first, then black out, then convert: the PDF is made from the clean, blacked-out copy
+    actions = [a for a in ("clean", "blackout", "convert", "scan") if a in asked]
+    job = Job.objects.create(file=record, actions=actions, keep=keep if "clean" in actions else [],
+                             blackout=sorted(set(blackout), key=lambda b: int(b[1:])) if "blackout" in actions else [])
     work.start(job)
     return Response({"id": job.id})
 

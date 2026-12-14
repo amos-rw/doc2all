@@ -61,11 +61,13 @@ Protections that need an account, such as the owner check and the limit per user
 | Clean Word and PowerPoint (also before convert) | yes | yes, except a separate runner (deployment) |
 | Clean PNG and JPG pictures, and PDF | yes | yes, except a separate runner (deployment) |
 | Download, history, delete, 24-hour timer, audit log | yes | yes, except what needs accounts |
-| Scan to text, black out | not yet | |
+| Scan to text (on our server) | yes | yes; an outside service is not set up |
+| Black out (Word, PowerPoint, PDF) | yes | yes |
 | Accounts, notices, administrator pages | demo data | |
 
 What was attacked, fixed and left open: [security testing of upload and convert](testing/upload-and-convert.md) and
-[of PDF to images](testing/pdf-to-images.md) and [of clean](testing/clean.md).
+[of PDF to images](testing/pdf-to-images.md), [of clean](testing/clean.md), [of scan to text](testing/scan-to-text.md)
+and [of black out](testing/blackout.md).
 
 Rules for the next pieces that open files:
 

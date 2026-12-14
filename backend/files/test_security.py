@@ -264,7 +264,10 @@ class CleanTests(FilesCase):
 
     def cleaned(self, name, content, keep=(), actions=("clean",)):
         file = self.upload(name, content).json()
-        job = self.client.post("/api/jobs", {"fileId": file["id"], "actions": list(actions), "keep": list(keep)}, content_type="application/json").json()["id"]
+        self.assertIn("id", file, file)
+        job = self.client.post("/api/jobs", {"fileId": file["id"], "actions": list(actions), "keep": list(keep)}, content_type="application/json").json()
+        self.assertIn("id", job, job)
+        job = job["id"]
         report = self.client.get(f"/api/jobs/{job}/report").json()
         if not report["resultId"]:
             return report, None, b""
@@ -386,8 +389,7 @@ class CleanTests(FilesCase):
         for keep in ("attached", [1, 2], ["x"] * 21):
             response = self.client.post("/api/jobs", {"fileId": file["id"], "actions": ["clean"], "keep": keep}, content_type="application/json")
             self.assertEqual(response.status_code, 400, keep)
-        pdf = self.upload("a.pdf", attacks.pdf_pages()).json()
-        self.assertEqual(self.client.get(f"/api/files/{pdf['id']}/check").status_code, 400)
+        self.assertEqual(self.client.get("/api/files/unknown/check").status_code, 404)
 
     @override_settings(CHECKS_PER_HOUR=2)
     def test_checks_in_an_hour(self):
@@ -520,6 +522,139 @@ class PdfCleanTests(FilesCase):
         self.assertEqual((report["outcome"], report["actions"]), ("clear", ["clean", "convert"]))
         self.assertIn("a-pages.zip", download["Content-Disposition"])
         self.assertIn("Pages saved as images: 1", self.titles(report))
+
+
+class ScanTests(FilesCase):
+    """Scan to text (SR-17): read on our server only, the reading copy is cleaned first, sizes are checked before
+    anything draws the file, and scan is done on its own."""
+
+    cleaned = CleanTests.cleaned
+    titles = CleanTests.titles
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import tempfile
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            cls.page = attacks.png_page_with_text(folder)
+
+    def test_a_picture_is_read_and_its_hidden_blocks_are_not(self):
+        report, download, body = self.cleaned("page.png", self.page, actions=["scan"])
+        self.assertEqual(report["outcome"], "read", report)
+        self.assertEqual(download["Content-Type"], "text/plain; charset=utf-8")
+        self.assertIn("page-text.txt", download["Content-Disposition"])
+        self.assertIn(b"made-up page", body)
+        self.assertNotIn(b"SECRET", body)
+        self.assertIn("Only the picture was read", self.titles(report))
+
+    def test_a_pdf_is_drawn_by_the_separate_program_then_read(self):
+        report, _download, body = self.cleaned("a.pdf", attacks.pdf_pages(count=2), actions=["scan"])
+        self.assertEqual(report["outcome"], "read", report)
+        self.assertEqual(body.count(b"made-up page"), 2)
+        self.assertIn(b"--- Page 2 ---", body)
+        self.assertIn("Pages read on our server: 2", self.titles(report))
+
+    def test_a_picture_too_large_to_read_is_refused_before_it_is_drawn(self):
+        started = time.monotonic()
+        with mock.patch.object(tools, "read_text") as reader:
+            report, _download, _body = self.cleaned("big.png", attacks.png_too_large_to_read(), actions=["scan"])
+        reader.assert_not_called()
+        self.assertEqual(report["outcome"], "failed")
+        self.assertIn("This picture is too large to read", self.titles(report))
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_a_long_pdf_is_refused_before_its_pages_are_drawn(self):
+        report, _download, _body = self.cleaned("long.pdf", attacks.pdf_pages(count=21), actions=["scan"])
+        self.assertEqual(report["outcome"], "failed")
+        self.assertIn("This document is longer than 20 pages", self.titles(report))
+
+    def test_scan_is_done_on_its_own_and_never_outside(self):
+        file = self.upload("page.png", self.page).json()
+        for body, code in (({"actions": ["scan", "clean"]}, "scan_alone"), ({"actions": ["scan"], "outsideOcr": True}, "not_available")):
+            answer = self.client.post("/api/jobs", {"fileId": file["id"], **body}, content_type="application/json")
+            self.assertEqual((answer.status_code, answer.json()["error"]), (400, code))
+        self.assertFalse(Job.objects.exists())
+
+
+class BlackoutTests(FilesCase):
+    """SR-16 and AC-12: the chosen details are removed from the file, not covered; the values are never saved."""
+
+    cleaned = CleanTests.cleaned
+    titles = CleanTests.titles
+    CHOSEN = (attacks.MADE_UP_ID, attacks.MADE_UP_PHONE, attacks.MADE_UP_EMAIL)
+
+    def found(self, name, content):
+        file = self.upload(name, content).json()
+        return file, self.client.get(f"/api/files/{file['id']}/matches")
+
+    def blacked(self, name, content, chosen=("m1", "m2", "m3"), actions=("blackout",)):
+        file = self.upload(name, content).json()
+        self.client.get(f"/api/files/{file['id']}/matches")
+        job = self.client.post("/api/jobs", {"fileId": file["id"], "actions": list(actions), "blackout": list(chosen)}, content_type="application/json").json()
+        self.assertIn("id", job, job)
+        report = self.client.get(f"/api/jobs/{job['id']}/report").json()
+        if not report["resultId"]:
+            return report, b""
+        body = b"".join(self.client.get(f"/api/files/{report['resultId']}/download").streaming_content)
+        if body.startswith(b"PK"):
+            with zipfile.ZipFile(io.BytesIO(body)) as package:
+                body = b"".join(package.read(n) for n in package.namelist())
+        return report, body
+
+    def assert_never_stored(self):
+        stored = [repr(list(model.objects.values())) for model in (Job, StoredFile, AuditLine)]
+        for value in (*self.CHOSEN, attacks.MADE_UP_OTHER_PHONE):
+            self.assertFalse(any(value in s for s in stored), value)
+
+    def test_the_details_are_found_and_shown_to_the_owner_only_in_the_answer(self):
+        _file, answer = self.found("letter.docx", attacks.docx_with_personal_details())
+        self.assertEqual([(m["id"], m["kind"], m["value"]) for m in answer.json()["matches"]],
+                         [("m1", "ids", attacks.MADE_UP_ID), ("m2", "phones", attacks.MADE_UP_PHONE),
+                          ("m3", "emails", attacks.MADE_UP_EMAIL), ("m4", "phones", attacks.MADE_UP_OTHER_PHONE)])
+        self.assertEqual(answer["Cache-Control"], "no-store")
+        self.assert_never_stored()
+
+    def test_word_details_are_removed_even_when_split_in_a_link_and_in_the_details(self):
+        report, body = self.blacked("letter.docx", attacks.docx_with_personal_details())
+        self.assertEqual(report["outcome"], "blacked", report)
+        for value in (*self.CHOSEN, "0012345", "made.up@"):
+            self.assertNotIn(value.encode(), body)
+        self.assertIn(attacks.MADE_UP_OTHER_PHONE.encode(), body)  # the owner kept it
+        for line in ("Details blacked out: 5", "Details you kept: 1", "Searched again"):
+            self.assertIn(line, self.titles(report))
+        self.assert_never_stored()
+
+    def test_a_pdf_keeps_no_text_under_the_black(self):
+        report, body = self.blacked("letter.pdf", attacks.pdf_with_personal_details())
+        self.assertEqual(report["outcome"], "blacked", report)
+        pdf = PdfReader(io.BytesIO(body))
+        self.assertEqual(pdf.pages[0].extract_text().strip(), "")
+        for value in self.CHOSEN:
+            self.assertNotIn(value.encode(), body)
+        self.assertIn("Pages turned into pictures: 1", self.titles(report))
+
+    def test_with_clean_the_numbers_still_point_at_what_the_owner_saw(self):
+        report, body = self.blacked("letter.docx", attacks.docx_with_personal_details(), chosen=["m4"], actions=["blackout", "clean"])
+        self.assertEqual((report["outcome"], report["actions"]), ("clear", ["clean", "blackout"]))
+        self.assertNotIn(attacks.MADE_UP_OTHER_PHONE.encode(), body)
+        self.assertIn(b"1 1990 ", body)  # only what was chosen goes
+
+    def test_a_detail_that_cannot_be_reached_gives_nothing_back(self):
+        hidden = attacks.rebuild("sample-letter.docx",  # the phone is in the text, and in an embedded part no text reader opens
+                                 {"word/document.xml": lambda xml: xml.replace("<w:body>", f"<w:body><w:p><w:r><w:t>{attacks.MADE_UP_PHONE}</w:t></w:r></w:p>")},
+                                 add={"word/embeddings/sheet.bin": f"Phone {attacks.MADE_UP_PHONE}".encode()})
+        report, body = self.blacked("letter.docx", hidden, chosen=["m1"])
+        self.assertEqual(report["outcome"], "alert", report)
+        self.assertEqual(body, b"")
+        self.assertIn("Searched again: a detail is still there", self.titles(report))
+
+    def test_bad_choices_are_refused(self):
+        file = self.upload("letter.docx", attacks.docx_with_personal_details()).json()
+        for chosen in ("m1", ["../m1"], ["m0"], [1], ["m1"] * 201):
+            answer = self.client.post("/api/jobs", {"fileId": file["id"], "actions": ["blackout"], "blackout": chosen}, content_type="application/json")
+            self.assertEqual((answer.status_code, answer.json()["error"]), (400, "bad_blackout"), chosen)
+        picture = self.upload("photo.png", attacks.red_square()).json()
+        self.assertEqual(self.client.get(f"/api/files/{picture['id']}/matches").status_code, 400)
 
 
 class ProgramLimitTests(SimpleTestCase):

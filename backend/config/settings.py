@@ -83,6 +83,10 @@ PRIVATE_FILES_DIR = Path(config("PRIVATE_FILES_DIR", default=str(BASE_DIR / "pri
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # SR-09
 MAX_PAGES = 100  # SR-09
 UPLOADS_PER_HOUR = 20  # SR-09
+OCR_LANGUAGES = config("OCR_LANGUAGES", default="eng+fra")  # Tesseract's language files, joined with +
+MAX_SCAN_PAGES = 20  # a scan of more pages would not finish within the job's time
+MAX_SCAN_PIXELS = 40_000_000  # a picture larger than this is not read: drawing it would take too much memory
+SCAN_DPI = 200
 CHECKS_PER_HOUR = 60  # looking inside a file before cleaning starts a program each time (AC-09)
 MAX_ACTIVE_JOBS = 5  # jobs waiting or running at the same time (AC-09)
 MAX_EXPANSION = 100  # SR-14: refused when it grows more than this many times,

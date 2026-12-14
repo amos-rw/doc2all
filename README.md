@@ -9,9 +9,9 @@ It is a project for the module *Application Security Technologies*, to show secu
 development life cycle (SDLC)**.
 
 > Status: requirements and design written. All pages work. Upload, convert (Word and PowerPoint to PDF, and PDF to
-> images) and clean (Word, PowerPoint, pictures and PDF) run on the server and have been security tested
+> images), clean (Word, PowerPoint, pictures and PDF), scan to text and black out run on the server and have been security tested
 > ([upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md),
-> [clean](docs/testing/clean.md)); the other pages still use made-up demo data. **There are no accounts yet: for a developer's own computer only.**
+> [clean](docs/testing/clean.md), [scan to text](docs/testing/scan-to-text.md), [black out](docs/testing/blackout.md)); the other pages still use made-up demo data. **There are no accounts yet: for a developer's own computer only.**
 
 ## What it does
 
@@ -36,7 +36,7 @@ development life cycle (SDLC)**.
 | [Data model](docs/design/data-model.md) | What is saved, how it connects, when it is removed |
 | [Server interfaces](docs/design/server-interfaces.md) | Every call the browser can make, who may make it, what is checked |
 | [Development plan](docs/development.md) | Tools, code reused from our earlier project, build order |
-| Security testing: [upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md), [clean](docs/testing/clean.md) | What was attacked, what was found and fixed, what is open |
+| Security testing: [upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md), [clean](docs/testing/clean.md), [scan to text](docs/testing/scan-to-text.md), [black out](docs/testing/blackout.md) | What was attacked, what was found and fixed, what is open |
 | [Concept](docs/01-concept.md) | The first idea, in one page |
 
 ## Tools

@@ -60,7 +60,10 @@ def run(job_id):
 
 def _could_not(job_id):
     actions = Job.objects.filter(pk=job_id).values_list("actions", flat=True).first() or []
-    return "could_not_clean" if "clean" in actions else "could_not_convert"
+    for action, line in (("scan", "could_not_scan"), ("clean", "could_not_clean"), ("blackout", "could_not_blackout")):
+        if action in actions:
+            return line
+    return "could_not_convert"
 
 
 CLEAN_GROUPS = ("active", "attached", "author", "history", "comments", "hidden", "previews")
@@ -96,11 +99,25 @@ def clean_findings(result, keep):
     return found, "kept" if "attached" in keep and before.get("attached") else "clear"
 
 
+def blackout_findings(counts):
+    """Report lines from the black out program's counts."""
+    found = {"blacked": counts["blacked"]} if counts["chosen"] else {"nothing_chosen": 1}
+    if counts["found"] > counts["chosen"]:
+        found["left_as_is"] = counts["found"] - counts["chosen"]
+    if counts["pictures"] and counts["chosen"]:
+        found["pages_as_pictures"] = counts["pictures"]
+    found["blackout_problem" if counts["left"] else "searched_again"] = 1
+    return found
+
+
 def _pipeline(job, source, folder):
     """The chosen steps, in this order, each working on what the step before made: clean, then convert."""
     kind = source.kind
     working = folder / f"original.{kind}"
     storage.copy_to(source, working)
+    if "scan" in job.actions:  # always on its own
+        _scan(job, working, folder)
+        return
     found, outcome = {}, "converted"
     if "clean" in job.actions:
         cleaned = folder / f"clean.{kind}"
@@ -111,9 +128,21 @@ def _pipeline(job, source, folder):
             _finish(job.id, Job.FAILED, "alert", found, error="not_clean")
             return
         working = cleaned
+    if "blackout" in job.actions:
+        blacked = folder / f"blacked.{kind}"
+        counts = tools.blackout(working, kind, folder, target=blacked, chosen=[int(b[1:]) - 1 for b in job.blackout],
+                                numbered_in=folder / f"original.{kind}")
+        lines = blackout_findings(counts)
+        found = {**found, **lines}
+        if "blackout_problem" in lines:  # a chosen detail is still in the file: nothing is given back
+            _finish(job.id, Job.FAILED, "alert", found, error="not_blacked_out")
+            return
+        if "clean" not in job.actions:
+            outcome = "blacked"
+        working = blacked
     if "convert" not in job.actions:
         _stage(job.id, 3)
-        _keep(job.id, working.read_bytes(), kind, found, outcome, suffix="-clean")
+        _keep(job.id, working.read_bytes(), kind, found, outcome, suffix="-clean" if "clean" in job.actions else "-blacked-out")
         return
     if kind == "pdf":
         _pdf_to_images(job.id, working, folder, found, outcome)
@@ -132,7 +161,33 @@ def _pipeline(job, source, folder):
     if "clean" in job.actions:
         _keep(job.id, content, "pdf", {**found, "converted": 1}, outcome)
     else:
-        _keep(job.id, content, "pdf", {"converted": 1, **{k: n for k, n in removed.items() if n}, "not_checked": 1}, outcome)
+        _keep(job.id, content, "pdf", {**found, "converted": 1, **{k: n for k, n in removed.items() if n}, "not_checked": 1}, outcome)
+
+
+def _scan(job, working, folder):
+    """Reads the text on our server. A picture is cleaned first, so the reader gets only the blocks that draw it, and
+    its size is checked before anything draws it. A PDF's pages are drawn by the separate program first."""
+    kind = working.suffix.lstrip(".")
+    found = {}
+    if kind in ("png", "jpg"):
+        picture = folder / f"read.{kind}"
+        counts = tools.clean_file(working, kind, folder, target=picture, remove={"author"})
+        if counts["after"].get("pixels", 0) > settings.MAX_SCAN_PIXELS:
+            _finish(job.id, Job.FAILED, "failed", {"too_big_picture": 1}, error="too_big")
+            return
+        pictures, found["only_picture_read"] = [picture], 1
+    else:
+        if tools.pdf_pages(working, folder) > settings.MAX_SCAN_PAGES:
+            _finish(job.id, Job.FAILED, "failed", {"too_long_scan": 1}, error="too_long")
+            return
+        tools.pdf_pages(working, folder, render=True, dpi=settings.SCAN_DPI, timeout=settings.CONVERTER_TIMEOUT * 2)
+        pictures = sorted((folder / "pages").glob("page-*.png"))
+    _stage(job.id, 2)
+    texts = [tools.read_text(picture, folder).strip() for picture in pictures]
+    _stage(job.id, 3)
+    text = texts[0] if len(texts) == 1 else "\n\n".join(f"--- Page {i} ---\n{t}" for i, t in enumerate(texts, 1))
+    found.update({"text_read": len(pictures)} if text.strip() else {"no_text": 1})
+    _keep(job.id, (text + "\n").encode("utf-8"), "txt", found, "read", suffix="-text")
 
 
 PNG = b"\x89PNG\r\n\x1a\n"

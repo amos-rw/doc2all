@@ -224,13 +224,13 @@ class PdfRefused(ToolError):
     """The PDF itself was the problem (damaged, locked, too long), not the program."""
 
 
-def pdf_pages(source, folder, render=False, timeout=None):
+def pdf_pages(source, folder, render=False, timeout=None, dpi=None):
     """Checks a PDF, or draws its pages as page-001.png ... into folder/pages. Runs in a separate, limited program
     (render_pdf.py), never in the server process. Returns the number of pages, or raises PdfRefused or ToolError."""
     most = settings.MAX_PAGES
     command = [sys.executable, "-I", str(_PDF_PROGRAM), "render" if render else "check", str(source), str(most)]
     if render:
-        command += [str(Path(folder) / "pages"), str(PDF_DPI), str(PDF_MOST_PIXELS), str(PDF_MOST_BYTES)]
+        command += [str(Path(folder) / "pages"), str(dpi or PDF_DPI), str(PDF_MOST_PIXELS), str(PDF_MOST_BYTES)]
     with _pdf_at_once:
         code, output = run(command, timeout=timeout, folder=folder)
     if code in _PDF_REFUSALS:
@@ -268,6 +268,26 @@ def clean_file(source, kind, folder, target=None, remove=(), timeout=None):
         raise ToolError("This file could not be read. It may be damaged.") from None
 
 
+def blackout(source, kind, folder, target=None, chosen=(), timeout=None, numbered_in=None):
+    """Finds ID numbers, phones and emails (a list of {kind, value}), or removes the chosen ones (their places in that
+    list) into `target` and returns counts. Runs in a separate, limited program (blackout.py). The values found are
+    for the file's owner to see: they are never saved or logged."""
+    program = str(_FILES / "blackout.py")
+    if target is None:
+        command = [sys.executable, "-I", program, "find", str(source), kind]
+    else:
+        command = [sys.executable, "-I", program, "apply", str(source), str(target), kind, ",".join(str(n) for n in sorted(chosen)), str(numbered_in or source)]
+    with _clean_at_once:
+        code, output = run(command, timeout=timeout, folder=folder)
+    lines = output.strip().splitlines()
+    if code != 0 or not lines:
+        raise ToolError("This file could not be read. It may be damaged.")
+    try:
+        return json.loads(lines[-1])
+    except ValueError:
+        raise ToolError("This file could not be read. It may be damaged.") from None
+
+
 def tesseract(arguments, folder=None):
     """Runs Tesseract with our language files. Returns (exit code, output)."""
     program = find("tesseract")
@@ -277,3 +297,13 @@ def tesseract(arguments, folder=None):
     if settings.TESSDATA_DIR:
         env["TESSDATA_PREFIX"] = settings.TESSDATA_DIR
     return run([program, *arguments], folder=folder, extra_env=env)
+
+
+def read_text(picture, folder):
+    """The text Tesseract reads in one picture, in the languages of settings.OCR_LANGUAGES."""
+    base = Path(folder) / f"{Path(picture).stem}-text"
+    code, _output = tesseract([str(picture), str(base), "-l", settings.OCR_LANGUAGES], folder)
+    result = base.with_suffix(".txt")
+    if code != 0 or not result.is_file():
+        raise ToolError("The text could not be read.")
+    return result.read_text(encoding="utf-8", errors="replace")

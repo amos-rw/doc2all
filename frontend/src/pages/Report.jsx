@@ -10,8 +10,10 @@ import { dayAndTime, saveBlob } from '../lib/helpers.js'
 const HEAD = {
   clear: { mood: 'safe', title: 'All clear', sub: 'checked, and nothing dangerous is left' },
   kept: { mood: 'hello', title: 'Done, one thing kept', sub: 'check before you share it' },
-  alert: { mood: 'alert', title: 'Be careful', sub: 'I could not clean this file' },
+  alert: { mood: 'alert', title: 'Be careful', sub: 'I could not make this file safe' },
   converted: { mood: 'hello', title: 'Converted', sub: 'not yet checked for hidden content' },
+  read: { mood: 'safe', title: 'Text read', sub: 'read on our server, the file never left' },
+  blacked: { mood: 'safe', title: 'Blacked out', sub: 'the details you chose are gone from the file' },
   failed: { mood: 'alert', title: 'It did not work', sub: 'I could not finish the work on this file' },
 }
 
@@ -47,7 +49,8 @@ export default function Report() {
       saveBlob(blob, name)
     })
   const saveReport = () => {
-    const lines = [`Doc2All safety report: ${report.fileName}`, head.title, '', ...report.findings.map((f) => `[${f.tag}] ${f.title}. ${f.detail}`)]
+    const done = (report.actions || []).join(', ')
+    const lines = [`Doc2All safety report: ${report.fileName}`, `${head.title}${done ? ` (${done})` : ''}`, `Saved ${new Date().toLocaleString()}`, '', ...report.findings.map((f) => `[${f.tag}] ${f.title}. ${f.detail}`)]
     saveBlob(new Blob([lines.join('\n')], { type: 'text/plain' }), `${report.fileName}.report.txt`)
   }
 
@@ -86,7 +89,7 @@ export default function Report() {
         )}
         {!report.fileDeleted && !nothingToDownload && (
           <button className="mbtn wide" onClick={download} disabled={busy}>
-            Download {{ clear: 'clean file', converted: /\.pdf$/i.test(report.fileName) ? 'images' : 'PDF' }[report.outcome] || 'file'}
+            Download {{ clear: 'clean file', read: 'text', blacked: 'file', converted: /\.pdf$/i.test(report.fileName) ? 'images' : 'PDF' }[report.outcome] || 'file'}
           </button>
         )}
         <div className="actr">

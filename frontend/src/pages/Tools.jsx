@@ -59,7 +59,7 @@ export default function Tools() {
       try {
         const saved = await api.upload(chosen)
         setFile(saved)
-        const usual = saved.allowed.includes('convert') ? ['convert', 'clean'] : ['scan', 'clean']
+        const usual = saved.allowed.includes('convert') ? ['convert', 'clean'] : ['clean']
         setActions(usual.filter((action) => saved.allowed.includes(action)))
         setView('pick')
         choices.current = {}
@@ -106,7 +106,9 @@ export default function Tools() {
     run(next)
   }
   const toggleAction = (key) => {
-    setActions(actions.includes(key) ? actions.filter((a) => a !== key) : [...actions, key])
+    // Scan to text gives back text only, so it is done on its own (the server refuses it with other work).
+    if (actions.includes(key)) setActions(actions.filter((a) => a !== key))
+    else setActions(key === 'scan' ? ['scan'] : [...actions.filter((a) => a !== 'scan'), key])
     choices.current = {}
   }
 
@@ -335,11 +337,12 @@ function Consent({ fileName, busy, onAnswer, onClose }) {
           <span>Your file never leaves. This is the default.</span>
         </span>
       </label>
-      <label className={outside ? 'opt on' : 'opt'}>
-        <input type="radio" name="where" checked={outside} onChange={() => setOutside(true)} />
+      {/* Off until a service is chosen and its key set on the server (SR-17); the server refuses it meanwhile. */}
+      <label className="opt">
+        <input type="radio" name="where" checked={outside} disabled onChange={() => setOutside(true)} />
         <span>
-          <b>With an outside service</b>
-          <span>Better for messy scans. Your text leaves our server, for this file only.</span>
+          <b>With an outside service <Pill tone="mute">Not available yet</Pill></b>
+          <span>Better for messy scans. Your text would leave our server, for this file only.</span>
         </span>
       </label>
       <div className="pair">

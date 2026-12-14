@@ -6,7 +6,7 @@ import DeleteDialog from '../components/DeleteDialog.jsx'
 import { Alert, Corner, Pill, useAction } from '../components/ui.jsx'
 import { saveBlob, timeLeft } from '../lib/helpers.js'
 
-const RESULT = { clear: ['ok', 'All clear'], kept: ['info', 'Kept'], alert: ['warn', 'Problem'], converted: ['info', 'Converted'], failed: ['warn', 'Failed'] }
+const RESULT = { clear: ['ok', 'All clear'], kept: ['info', 'Kept'], alert: ['warn', 'Problem'], converted: ['info', 'Converted'], read: ['ok', 'Text read'], blacked: ['ok', 'Blacked out'], failed: ['warn', 'Failed'] }
 
 export default function History() {
   const [items, setItems] = useState(null)

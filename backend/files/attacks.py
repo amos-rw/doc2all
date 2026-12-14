@@ -466,3 +466,51 @@ def pdf_with_earlier_version():
     section = (f"xref\n0 1\n0000000000 65535 f \n5 1\n{len(base):010d} 00000 n \n"
                f"trailer\n<< /Size 6 /Root 1 0 R /Prev {previous} >>\nstartxref\n{xref}\n%%EOF\n").encode()
     return base + update + section
+
+
+def png_page_with_text(folder):
+    """A made-up page drawn as a PNG picture, with a text block (DETAILS-SECRET) added before its end."""
+    from core import tools
+    pdf = Path(folder) / "page.pdf"
+    pdf.write_bytes(pdf_pages())
+    tools.pdf_pages(pdf, folder, render=True, dpi=200)
+    picture = (Path(folder) / "pages" / "page-001.png").read_bytes()
+    return picture[:-12] + _png_chunk(b"tEXt", b"Comment\x00DETAILS-SECRET") + picture[-12:]
+
+
+def png_too_large_to_read(side=30000):
+    """A small file whose header says it is side x side pixels: a reader that draws it would need gigabytes."""
+    header = struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", header) + _png_chunk(b"IDAT", zlib.compress(b"\x00" * 1000)) + _png_chunk(b"IEND", b"")
+
+
+# Black out: made-up personal details. None of them belongs to anyone.
+MADE_UP_ID = "1 1990 8 0012345 0 12"
+MADE_UP_PHONE = "+250 788 000 111"
+MADE_UP_EMAIL = "made.up@example.org"
+MADE_UP_OTHER_PHONE = "0788 000 222"
+
+
+def docx_with_personal_details():
+    """The ID split over three pieces of formatting, the email also in a link and in the document details, a phone
+    in the visible text, and a second phone the owner may keep."""
+    def run(text, bold=False):
+        return f'<w:r>{"<w:rPr><w:b/></w:rPr>" if bold else ""}<w:t xml:space="preserve">{text}</w:t></w:r>'
+    body = (
+        "<w:p>" + run("ID: 1 1990 ") + run("8 00123", bold=True) + run("45 0 12, end.") + "</w:p>"
+        f'<w:p>{run("Phone: " + MADE_UP_PHONE)}</w:p>'
+        f'<w:p><w:hyperlink xmlns:r="{R}" r:id="rIdMail">{run("Write to " + MADE_UP_EMAIL)}</w:hyperlink></w:p>'
+        f'<w:p>{run("Office: " + MADE_UP_OTHER_PHONE)}</w:p>'
+    )
+    mail = f'<Relationship Id="rIdMail" Type="{R}/hyperlink" Target="mailto:{MADE_UP_EMAIL}" TargetMode="External"/>'
+    return rebuild("sample-letter.docx", {
+        "word/document.xml": _in_body(body),
+        "word/_rels/document.xml.rels": _add_relationship(mail),
+        "docProps/core.xml": lambda xml: xml.replace("<dc:description></dc:description>", f"<dc:description>{MADE_UP_EMAIL}</dc:description>"),
+    })
+
+
+def pdf_with_personal_details():
+    lines = [f"ID: {MADE_UP_ID}", f"Phone: {MADE_UP_PHONE}", f"Email: {MADE_UP_EMAIL}", f"Office: {MADE_UP_OTHER_PHONE}"]
+    content = " ".join(f"BT /F1 14 Tf 72 {700 - 30 * i} Td ({line}) Tj ET" for i, line in enumerate(lines))
+    return pdf_pages(content=content)
