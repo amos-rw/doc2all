@@ -36,6 +36,7 @@ class Job(models.Model):
     id = models.CharField(primary_key=True, max_length=22, default=new_id, editable=False)
     file = models.ForeignKey(StoredFile, on_delete=models.CASCADE, related_name="jobs")  # the upload
     actions = models.JSONField(default=list)
+    keep = models.JSONField(default=list)  # cleaning groups the user keeps; "active" is never among them
     status = models.CharField(max_length=8, default=WAITING)
     stage = models.PositiveSmallIntegerField(default=0)  # how many of the four steps are finished
     started_at = models.DateTimeField(default=timezone.now)

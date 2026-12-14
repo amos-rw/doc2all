@@ -48,32 +48,86 @@ def run(job_id):
             if source.kind == "pdf":
                 _pdf_to_images(job_id, source, Path(folder))
             else:
-                _office_to_pdf(job_id, source, Path(folder))
+                _office(job, source, Path(folder))
     except (Job.DoesNotExist, StoredFile.DoesNotExist):
         return  # removed from History while we were working
     except tools.PdfRefused as refusal:
         reason = getattr(refusal, "reason", "could_not_convert")
         _finish(job_id, Job.FAILED, "failed", {reason: 1}, error="convert_failed" if reason == "could_not_convert" else reason)
     except (tools.ToolError, neutralize.Unreadable):
-        _finish(job_id, Job.FAILED, "failed", {"could_not_convert": 1}, error="convert_failed")
+        _finish(job_id, Job.FAILED, "failed", {_could_not(job_id): 1}, error="convert_failed")
     except Exception:  # anything unexpected still ends the job; the log keeps the details, the user does not see them
         log.exception("Job %s failed", job_id)
-        _finish(job_id, Job.FAILED, "failed", {"could_not_convert": 1}, error="internal")
+        _finish(job_id, Job.FAILED, "failed", {_could_not(job_id): 1}, error="internal")
 
 
-def _office_to_pdf(job_id, source, folder):
-    copy = folder / f"input.{source.kind}"
-    removed = neutralize.safe_copy(storage.path_of(source), copy, source.kind)
-    _stage(job_id, 2)
+def _could_not(job_id):
+    actions = Job.objects.filter(pk=job_id).values_list("actions", flat=True).first() or []
+    return "could_not_clean" if "clean" in actions else "could_not_convert"
+
+
+CLEAN_GROUPS = ("active", "attached", "author", "history", "comments", "hidden", "previews")
+GROUP_OF = {"macro": "active", "outside_link": "active", "outside_field": "active", "unused": "active", "attached": "attached", "author": "author",
+            "history": "history", "comments": "comments", "hidden_text": "hidden", "hidden_slides": "hidden", "notes": "hidden",
+            "previews": "previews"}
+
+
+def clean_findings(result, keep):
+    """Report lines and outcome from the cleaning program's counts (before, after, blocked)."""
+    before, after, blocked = result["before"], result["after"], result["blocked"]
+    found = {}
+    for part in ("macro", "outside_link", "outside_field"):
+        if before[part] or blocked.get(part):
+            found[part] = max(before[part], blocked.get(part, 0))
+    if not found:
+        found["no_active"] = 1
+    if before["unused"]:
+        found["unused"] = before["unused"]
+    for part, group in GROUP_OF.items():
+        if group != "active" and before[part]:
+            found[f"{'kept' if group in keep else 'removed'}_{part}"] = before[part]
+    left = [part for part, group in GROUP_OF.items() if after[part] and (group == "active" or group not in keep)]
+    if left:
+        found["rescan_problem"] = 1
+        return found, "alert"
+    found["rescan_clean"] = 1
+    return found, "kept" if "attached" in keep and before["attached"] else "clear"
+
+
+def _office(job, source, folder):
+    """Clean, convert, or clean and then convert the cleaned copy."""
+    kind = source.kind
+    working = folder / f"original.{kind}"
+    storage.copy_to(source, working)
+    found, outcome = {}, "converted"
+    if "clean" in job.actions:
+        cleaned = folder / f"clean.{kind}"
+        remove = set(CLEAN_GROUPS) - {"active"} - set(job.keep)
+        found, outcome = clean_findings(tools.office_clean(working, kind, folder, target=cleaned, remove=remove), job.keep)
+        _stage(job.id, 2)
+        if outcome == "alert":  # something could not be removed: nothing is given back
+            _finish(job.id, Job.FAILED, "alert", found, error="not_clean")
+            return
+        working = cleaned
+    if "convert" not in job.actions:
+        _stage(job.id, 3)
+        _keep(job.id, working.read_bytes(), kind, found, outcome, suffix="-clean")
+        return
+    copy = folder / f"input.{kind}"
+    removed = neutralize.safe_copy(working, copy, kind)
+    _stage(job.id, 2)
     pdf = tools.office_convert(copy, "pdf", folder)
-    _stage(job_id, 3)
+    _stage(job.id, 3)
     content = pdf.read_bytes()
     if not content.startswith(b"%PDF"):
         raise tools.ToolError("No PDF was made.")
     if len(PdfReader(io.BytesIO(content)).pages) > settings.MAX_PAGES:
-        _finish(job_id, Job.FAILED, "failed", {"too_long": 1}, error="too_long")
+        _finish(job.id, Job.FAILED, "failed", {"too_long": 1}, error="too_long")
         return
-    _keep(job_id, content, "pdf", {"converted": 1, **{kind: n for kind, n in removed.items() if n}, "not_checked": 1})
+    if "clean" in job.actions:
+        _keep(job.id, content, "pdf", {**found, "converted": 1}, outcome)
+    else:
+        _keep(job.id, content, "pdf", {"converted": 1, **{k: n for k, n in removed.items() if n}, "not_checked": 1}, outcome)
 
 
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -94,20 +148,19 @@ def _pdf_to_images(job_id, source, folder):
         for picture in pictures:
             box.write(picture, picture.name)
     with open(packed, "rb") as content:
-        _keep(job_id, iter(lambda: content.read(1024 * 1024), b""), "zip", {"pages_drawn": pages, "only_visible": 1})
+        _keep(job_id, iter(lambda: content.read(1024 * 1024), b""), "zip", {"pages_drawn": pages, "only_visible": 1}, "converted", suffix="-pages")
 
 
-def _keep(job_id, content, kind, found):
+def _keep(job_id, content, kind, found, outcome, suffix=""):
     """`content` is the result's bytes, or chunks of them."""
     with transaction.atomic():
         job = Job.objects.select_related("file").get(pk=job_id)
         if job.file.gone:  # deleted while we were working: keep nothing
             _finish(job_id, Job.FAILED, "failed", {"deleted_meanwhile": 1}, error="deleted")
             return
-        stem = PurePath(job.file.shown_name).stem[:100]
-        name = f"{stem}-pages.zip" if kind == "zip" else f"{stem}.pdf"
+        name = f"{PurePath(job.file.shown_name).stem[:100]}{suffix}.{kind}"
         storage.save([content] if isinstance(content, bytes) else content, shown_name=name, kind=kind, job=job, delete_after=job.file.delete_after)
-        _finish(job_id, Job.DONE, "converted", found)
+        _finish(job_id, Job.DONE, outcome, found)
 
 
 def _finish(job_id, status, result, found, error=""):
@@ -116,5 +169,6 @@ def _finish(job_id, status, result, found, error=""):
         return
     report, _ = Report.objects.get_or_create(job_id=job_id, defaults={"result": result})
     Finding.objects.bulk_create(Finding(report=report, kind=kind, how_many=n) for kind, n in found.items())
-    target = Job.objects.values_list("file_id", flat=True).get(pk=job_id)
-    audit.record("Convert file", "OK" if status == Job.DONE else "Failed", target)
+    target, actions = Job.objects.values_list("file_id", "actions").get(pk=job_id)
+    for action in actions:  # one line for each thing done, as the design lists them
+        audit.record(f"{action.capitalize()} file", "OK" if status == Job.DONE else "Failed", target)

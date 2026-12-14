@@ -12,7 +12,7 @@ const HEAD = {
   kept: { mood: 'hello', title: 'Done, one thing kept', sub: 'check before you share it' },
   alert: { mood: 'alert', title: 'Be careful', sub: 'I could not clean this file' },
   converted: { mood: 'hello', title: 'Converted', sub: 'not yet checked for hidden content' },
-  failed: { mood: 'alert', title: 'It did not work', sub: 'I could not convert this file' },
+  failed: { mood: 'alert', title: 'It did not work', sub: 'I could not finish the work on this file' },
 }
 
 export default function Report() {

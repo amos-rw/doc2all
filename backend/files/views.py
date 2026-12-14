@@ -2,7 +2,9 @@
 
 Not yet checked here: who is asking. Accounts bring the sign-in and the owner check.
 """
+import tempfile
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.http import FileResponse
@@ -12,15 +14,29 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
-from core import audit, limits
+from core import audit, limits, tools
 from core.errors import Problem
 
 from . import gate, storage, work
 from .models import Job, StoredFile
 
-TYPES = {"pdf": "application/pdf", "zip": "application/zip"}
-DID = {"convert": "Convert"}
-STEPS = ["I checked what the file really is", "I opened a copy to work on", "Converting", "Checking the result"]
+OFFICE_TYPE = "application/vnd.openxmlformats-officedocument"
+TYPES = {"pdf": "application/pdf", "zip": "application/zip", "docx": f"{OFFICE_TYPE}.wordprocessingml.document",
+         "pptx": f"{OFFICE_TYPE}.presentationml.presentation"}
+DID = {"convert": "Convert", "clean": "Clean"}
+DOING = {"clean": "Cleaning hidden data", "convert": "Converting"}
+STEPS = ["I checked what the file really is", "I opened a copy to work on", None, "Checking the result"]  # None: what this job does
+# kind -> (all is well, title, detail, tag), for each thing the cleaning counts
+_CLEANED = {
+    "attached": ("Attached files and objects", "They could hold anything.", False),
+    "author": ("Names and other stored details", "Who made or changed the file, and details stored with it.", True),
+    "history": ("Tracked changes", "The text now reads as the changes made it.", True),
+    "comments": ("Comments", "With the names of who wrote them.", True),
+    "hidden_text": ("Hidden text", "Text that was in the file but not shown.", True),
+    "hidden_slides": ("Hidden slides", "Slides that were in the file but not shown.", True),
+    "notes": ("Speaker notes", "Notes under the slides.", True),
+    "previews": ("Preview pictures", "A small picture of the first page.", True),
+}
 # kind -> (all is well, title, detail, tag)
 FINDINGS = {
     "converted": (True, "Converted to PDF", "Made from a copy of your file.", "Done"),
@@ -34,7 +50,40 @@ FINDINGS = {
     "too_large": (False, "The pictures of this document would be too large", "Nothing was made from it.", "Refused"),
     "could_not_convert": (False, "This file could not be converted", "It may be damaged or protected by a password.", "Failed"),
     "deleted_meanwhile": (False, "The file was deleted", "Nothing was made from it.", "Stopped"),
+    "unused": (True, "Unused parts removed: {n}", "Parts that nothing in the file uses. They never show, but they could carry data.", "Removed"),
+    "no_active": (True, "Nothing that runs by itself was found", "No macros, controls or outside links.", "Checked"),
+    "rescan_clean": (True, "Scanned again", "Nothing hidden that can run is left.", "Clean"),
+    "rescan_problem": (False, "Scanned again: something is still there", "I could not take it out safely. Do not share this file.", "Found"),
+    "could_not_clean": (False, "This file could not be cleaned", "It may be damaged.", "Failed"),
+    **{f"removed_{kind}": (True, f"{title} removed: {{n}}", detail, "Removed") for kind, (title, detail, _ok) in _CLEANED.items()},
+    **{f"kept_{kind}": (ok, f"{title} kept: {{n}}", "You chose to keep this." if ok else "You chose to keep them. I cannot promise they are safe.", "Kept")
+       for kind, (title, _detail, ok) in _CLEANED.items()},
 }
+
+
+def _many(n, one, more=None):
+    return f"{n} {one if n == 1 else more or one + 's'}"
+
+
+def _groups(kind, found):
+    """What the check screen lists: counts only, never values (SR-19). "active" is always listed."""
+    active = [_many(found["macro"], "macro or control", "macros or controls"), _many(found["outside_link"], "outside link"),
+              _many(found["outside_field"], "fetching field"), _many(found["unused"], "unused part")]
+    active = ", ".join(a for a in active if not a.startswith("0 ")) or "None found"
+    hidden = (_many(found["hidden_text"], "piece of hidden text", "pieces of hidden text") if kind == "docx" else
+              ", ".join(a for a in (_many(found["hidden_slides"], "hidden slide"), _many(found["notes"], "page of notes", "pages of notes"))
+                        if not a.startswith("0 ")))
+    groups = [
+        ("active", "always", "Runs by itself or reaches outside", active, True, True),
+        ("attached", "keepable", "Attached files and objects", f"{_many(found['attached'], 'file or object', 'files or objects')}. If you keep them, I cannot say All clear.", True, found["attached"]),
+        ("author", "choice", "Who made the file", _many(found["author"], "name or stored detail", "names or stored details"), True, found["author"]),
+        ("history", "choice", "Edit history", _many(found["history"], "tracked change"), True, found["history"]),
+        ("comments", "choice", "Comments", _many(found["comments"], "comment"), False, found["comments"]),
+        ("hidden", "choice", "Hidden text" if kind == "docx" else "Hidden slides and speaker notes", hidden, True,
+         found["hidden_text"] + found["hidden_slides"] + found["notes"]),
+        ("previews", "choice", "Preview picture", _many(found["previews"], "small preview"), True, found["previews"]),
+    ]
+    return [{"key": key, "rule": rule, "title": title, "detail": detail, "remove": remove} for key, rule, title, detail, remove, count in groups if count]
 
 
 def _ms(moment):
@@ -100,6 +149,25 @@ def download(request, file_id):
     return response
 
 
+@api_view(["GET"])
+def check_file(request, file_id):
+    """Opens a copy in the separate cleaning program and lists what is hidden. Nothing found is saved."""
+    record = _live_file(file_id)
+    if record.job or "clean" not in gate.READY[record.kind]:
+        raise Problem(400, "not_ready", "That cannot be done with this file yet.")
+    limits.count("check", request, settings.CHECKS_PER_HOUR, message="That is a lot of checks in an hour. Try again later.")
+    with tempfile.TemporaryDirectory(prefix="doc2all-check-", dir=settings.CONVERTER_WORKDIR or None, ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / f"input.{record.kind}"
+        storage.copy_to(record, copy)
+        try:
+            found = tools.office_clean(copy, record.kind, folder)["found"]
+        except tools.ToolError as problem:
+            audit.record("Check file", "Failed", record.id)
+            raise Problem(400, "unreadable", str(problem)) from None
+    audit.record("Check file", target=record.id)
+    return Response({"groups": _groups(record.kind, found)})
+
+
 @api_view(["POST"])
 def start_job(request):
     data = request.data if isinstance(request.data, dict) else {}
@@ -109,12 +177,17 @@ def start_job(request):
         raise Problem(400, "no_action", "Choose what to do with the file.")
     if record.job or any(action not in gate.READY[record.kind] for action in asked):
         raise Problem(400, "not_ready", "That cannot be done with this file yet.")
+    keep = data.get("keep", [])
+    if not isinstance(keep, list) or len(keep) > 20 or not all(isinstance(k, str) for k in keep):
+        raise Problem(400, "bad_keep", "The list of things to keep is not right.")
+    keep = [k for k in dict.fromkeys(keep) if k in work.CLEAN_GROUPS and k != "active"]  # what runs by itself always goes (SR-15)
     busy = Job.objects.filter(status__in=(Job.WAITING, Job.RUNNING), started_at__gt=timezone.now() - timedelta(seconds=settings.CONVERTER_TIMEOUT * (settings.MAX_ACTIVE_JOBS + 3)))
     if busy.filter(file=record).exists():
         raise Problem(429, "busy", "This file is already being worked on.")
     if busy.count() >= settings.MAX_ACTIVE_JOBS:
         raise Problem(429, "busy", "Doc2All is busy. Try again in a minute.")
-    job = Job.objects.create(file=record, actions=list(dict.fromkeys(asked)))
+    actions = [a for a in ("clean", "convert") if a in asked]  # cleaning first, so the PDF is made from the clean copy
+    job = Job.objects.create(file=record, actions=actions, keep=keep if "clean" in actions else [])
     work.start(job)
     return Response({"id": job.id})
 
@@ -123,7 +196,8 @@ def start_job(request):
 def job_state(request, job_id):
     job = _job(job_id)
     status = job.status if job.status in (Job.DONE, Job.FAILED) else "working"
-    steps = [{"label": label, "state": "done" if i < job.stage else "now" if i == job.stage else "waiting"} for i, label in enumerate(STEPS)]
+    labels = [label or ", ".join(DOING[a] for a in job.actions) for label in STEPS]
+    steps = [{"label": label, "state": "done" if i < job.stage else "now" if i == job.stage else "waiting"} for i, label in enumerate(labels)]
     return Response({"id": job.id, "status": status, "progress": job.stage / len(STEPS), "steps": steps})
 
 
@@ -153,7 +227,7 @@ def history(request):
     for job in sorted(latest.values(), key=lambda j: j.started_at, reverse=True):
         result = job.results.first()
         items.append({"id": job.id, "jobId": job.id, "fileId": job.file.id, "resultId": result.id if result else None,
-                      "name": job.file.shown_name, "did": ", ".join(DID[a] for a in job.actions), "outcome": job.report.result,
+                      "name": job.file.shown_name, "did": ", ".join(DID[a] if i == 0 else DID[a].lower() for i, a in enumerate(job.actions)), "outcome": job.report.result,
                       "expiresAt": _ms(job.file.delete_after), "deleted": job.file.gone})
     return Response({"items": items})
 

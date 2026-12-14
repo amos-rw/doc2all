@@ -1,14 +1,17 @@
 """Makes the copy that LibreOffice opens: without macros, and unable to ask for anything outside the file.
 
 The user's own upload is not changed. This is part of "what runs by itself or reaches outside is always removed"
-(SR-15, AC-06). The full cleaning of hidden data is a later piece.
+(SR-15, AC-06). The full cleaning of hidden data is in clean_office.py, which also uses this file.
+Only the standard library is used here, so the separate cleaning program can load it without Django.
 """
 import re
 import zipfile
 from xml.dom import minidom
 from xml.parsers.expat import ExpatError
 
-from .inspect_office import is_xml
+
+def is_xml(name):
+    return name.lower().endswith((".xml", ".rels", ".vml"))
 
 BLOCKED = "blocked:outside-link"
 LEADS_OUTSIDE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9+.\-]*:|\\\\|//)")  # http:, file:, \\server, //server

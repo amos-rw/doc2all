@@ -1,6 +1,7 @@
 """Security tests of upload and convert. Each class names the abuse cases (AC) it tries, from report section 3.6."""
 import io
 import os
+import re
 import sys
 import time
 import zipfile
@@ -16,7 +17,7 @@ from pypdf import PdfReader
 from core import audit, tools
 from core.models import AuditLine
 
-from . import attacks, neutralize, timer
+from . import attacks, neutralize, timer, work
 from .models import Job, StoredFile
 from .tests import SAMPLES, FilesCase
 
@@ -247,6 +248,150 @@ class PdfTests(FilesCase):
         """Only the separate program opens it: PDFium is never loaded into the server."""
         self.images(attacks.pdf_pages())
         self.assertNotIn("pypdfium2", sys.modules)
+
+
+SECRETS = re.compile(rb"[A-Z]+-SECRET")
+
+
+class CleanTests(FilesCase):
+    """SR-15 cleaning, AC-06 and AC-12: what runs by itself always goes; the user chooses the rest; nothing found is saved."""
+
+    def check(self, name, content):
+        file = self.upload(name, content).json()
+        return file, self.client.get(f"/api/files/{file['id']}/check")
+
+    def cleaned(self, name, content, keep=(), actions=("clean",)):
+        file = self.upload(name, content).json()
+        job = self.client.post("/api/jobs", {"fileId": file["id"], "actions": list(actions), "keep": list(keep)}, content_type="application/json").json()["id"]
+        report = self.client.get(f"/api/jobs/{job}/report").json()
+        if not report["resultId"]:
+            return report, None, b""
+        download = self.client.get(f"/api/files/{report['resultId']}/download")
+        body = b"".join(download.streaming_content)
+        if body.startswith(b"PK"):
+            with zipfile.ZipFile(io.BytesIO(body)) as package:
+                body = b"".join(package.read(n) for n in package.namelist())
+        return report, download, body
+
+    def titles(self, report):
+        return [f["title"] for f in report["findings"]]
+
+    def test_the_check_lists_counts_and_never_the_values(self):
+        _file, response = self.check("a.docx", attacks.docx_full_of_hidden_things())
+        self.assertEqual(response.status_code, 200, response.content)
+        groups = {g["key"]: g for g in response.json()["groups"]}
+        self.assertEqual(list(groups), ["active", "attached", "author", "history", "comments", "hidden", "previews"])
+        self.assertEqual(groups["active"]["rule"], "always")
+        self.assertEqual(groups["active"]["detail"], "1 macro or control, 1 outside link")
+        self.assertEqual(groups["attached"]["rule"], "keepable")
+        self.assertFalse(groups["comments"]["remove"])  # comments are kept unless the user says otherwise
+        self.assertNotRegex(response.content, SECRETS)
+        self.assertNotIn(b"Person", response.content)
+        self.assertEqual(Job.objects.count(), 0)  # nothing found is saved
+        self.assertTrue(AuditLine.objects.filter(action="Check file").exists())
+
+    def test_a_plain_file_shows_only_the_dangerous_group(self):
+        _file, response = self.check("a.docx", (SAMPLES / "sample-letter.docx").read_bytes())
+        self.assertEqual(response.json()["groups"], [{"key": "active", "rule": "always", "title": "Runs by itself or reaches outside",
+                                                      "detail": "None found", "remove": True}])
+
+    def test_everything_removed_and_what_shows_is_untouched(self):
+        report, download, body = self.cleaned("letter.docx", attacks.docx_full_of_hidden_things())
+        self.assertEqual(report["outcome"], "clear", report)
+        self.assertIn("letter-clean.docx", download["Content-Disposition"])
+        self.assertNotRegex(body, SECRETS)
+        for shown in (b"SHOWN-TEXT", b"INSERTED-TEXT", b"COMMENTED-TEXT", attacks.CODE_AS_TEXT.replace('"', "&quot;").encode()):
+            self.assertIn(shown, body)  # tracked insertions are accepted; code written as text is never changed
+        titles = self.titles(report)
+        for line in ("Macros left out: 1", "Outside links blocked: 1", "Attached files and objects removed: 1", "Names and other stored details removed: 5",
+                     "Tracked changes removed: 2", "Comments removed: 1", "Hidden text removed: 1", "Preview pictures removed: 1", "Scanned again"):
+            self.assertIn(line, titles)
+
+    def test_asking_to_keep_what_runs_by_itself_changes_nothing(self):
+        report, _download, body = self.cleaned("a.docx", attacks.docx_full_of_hidden_things(), keep=["active", "comments"])
+        self.assertNotIn(b"MACRO-SECRET", body)
+        self.assertNotIn(b"example.invalid", body)
+        self.assertIn(b"COMMENT-SECRET", body)  # what the user may keep, stays
+        self.assertIn("Comments kept: 1", self.titles(report))
+        self.assertEqual(report["outcome"], "clear")
+
+    def test_a_macro_under_another_name_is_found_and_removed(self):
+        _file, response = self.check("a.docx", attacks.docx_macro_under_another_name())
+        self.assertEqual(response.json()["groups"][0]["detail"], "1 macro or control")
+        report, _download, body = self.cleaned("a.docx", attacks.docx_macro_under_another_name())
+        self.assertNotIn(b"MACRO-SECRET", body)
+        self.assertIn("Macros left out: 1", self.titles(report))
+
+    def test_parts_that_nothing_uses_are_always_removed(self):
+        report, _download, body = self.cleaned("a.docx", attacks.docx_with_unused_part(), keep=["attached", "author", "history", "comments", "hidden", "previews"])
+        self.assertNotIn(b"UNUSED-SECRET", body)
+        self.assertIn("Unused parts removed: 2", self.titles(report))
+
+    def test_text_hidden_by_a_style_is_found(self):
+        style = '<w:style w:type="character" w:styleId="Quiet"><w:name w:val="Quiet"/><w:rPr><w:vanish/></w:rPr></w:style>'
+        content = attacks.rebuild("sample-letter.docx", {
+            "word/styles.xml": lambda xml: xml.replace("</w:styles>", style + "</w:styles>"),
+            "word/document.xml": lambda xml: xml.replace("<w:body>", '<w:body><w:p><w:r><w:rPr><w:rStyle w:val="Quiet"/></w:rPr><w:t>STYLED-SECRET</w:t></w:r></w:p>')})
+        report, _download, body = self.cleaned("a.docx", content)
+        self.assertNotIn(b"STYLED-SECRET", body)
+        self.assertIn("Hidden text removed: 1", self.titles(report))
+
+    def test_keeping_attached_objects_is_never_all_clear(self):
+        report, _download, body = self.cleaned("a.docx", attacks.docx_full_of_hidden_things(), keep=["attached"])
+        self.assertIn(b"ATTACHED-SECRET", body)
+        self.assertEqual(report["outcome"], "kept")
+        kept = next(f for f in report["findings"] if f["title"].startswith("Attached files and objects kept"))
+        self.assertFalse(kept["ok"])
+
+    def test_powerpoint_hidden_slides_notes_comments_and_objects(self):
+        report, _download, body = self.cleaned("slides.pptx", attacks.pptx_full_of_hidden_things())
+        self.assertEqual(report["outcome"], "clear", report)
+        self.assertNotRegex(body, SECRETS)
+        for line in ("Hidden slides removed: 1", "Speaker notes removed: 1", "Comments removed: 1", "Attached files and objects removed: 1"):
+            self.assertIn(line, self.titles(report))
+
+    @skipUnless(HAS_OFFICE, "LibreOffice is not installed")
+    def test_clean_then_convert_makes_the_pdf_from_the_clean_copy(self):
+        report, download, _body = self.cleaned("a.docx", attacks.docx_full_of_hidden_things(), actions=["convert", "clean"])
+        self.assertEqual(report["outcome"], "clear", report)
+        self.assertEqual(report["actions"], ["clean", "convert"])
+        self.assertIn("a.pdf", download["Content-Disposition"])
+        pdf = PdfReader(io.BytesIO(b"".join(self.client.get(f"/api/files/{report['resultId']}/download").streaming_content)))
+        text = "".join(page.extract_text() for page in pdf.pages)
+        self.assertIn("SHOWN-TEXT", text)
+        self.assertNotRegex(text.encode(), SECRETS)
+        self.assertNotIn("AUTHOR-SECRET", str(pdf.metadata))
+        self.assertEqual(self.client.get("/api/history").json()["items"][0]["did"], "Clean, convert")
+
+    def test_when_something_is_still_there_nothing_is_given_back(self):
+        found = dict.fromkeys(work.GROUP_OF, 0)
+        result = {"before": {**found, "macro": 1}, "after": {**found, "macro": 1}, "blocked": {}}
+        with mock.patch.object(tools, "office_clean", return_value=result):
+            report, _download, _body = self.cleaned("a.docx", (SAMPLES / "sample-letter.docx").read_bytes())
+        self.assertEqual((report["outcome"], report["resultId"]), ("alert", None))
+        self.assertIn("Scanned again: something is still there", self.titles(report))
+
+    def test_broken_xml_inside_is_refused_without_details(self):
+        broken = attacks.rebuild("sample-letter.docx", {"word/document.xml": lambda xml: xml.replace("</w:body>", "<w:p>SECRET-TEXT</w:body>")})
+        _file, response = self.check("a.docx", broken)
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn(b"SECRET-TEXT", response.content)
+        report, _download, _body = self.cleaned("b.docx", broken)
+        self.assertEqual((report["outcome"], report["findings"][0]["title"]), ("failed", "This file could not be cleaned"))
+
+    def test_bad_requests(self):
+        file = self.upload("a.docx", (SAMPLES / "sample-letter.docx").read_bytes()).json()
+        for keep in ("attached", [1, 2], ["x"] * 21):
+            response = self.client.post("/api/jobs", {"fileId": file["id"], "actions": ["clean"], "keep": keep}, content_type="application/json")
+            self.assertEqual(response.status_code, 400, keep)
+        pdf = self.upload("a.pdf", attacks.pdf_pages()).json()
+        self.assertEqual(self.client.get(f"/api/files/{pdf['id']}/check").status_code, 400)
+
+    @override_settings(CHECKS_PER_HOUR=2)
+    def test_checks_in_an_hour(self):
+        file = self.upload("a.docx", (SAMPLES / "sample-letter.docx").read_bytes()).json()
+        codes = [self.client.get(f"/api/files/{file['id']}/check").status_code for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 429])
 
 
 class ProgramLimitTests(SimpleTestCase):

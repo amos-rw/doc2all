@@ -20,9 +20,9 @@ FIRST_BYTES = {
     "jpg": b"\xff\xd8\xff",
 }
 # What can be done today, and what is still being built, for each kind of file.
-READY = {"docx": ["convert"], "pptx": ["convert"], "pdf": ["convert"], "png": [], "jpg": []}
+READY = {"docx": ["convert", "clean"], "pptx": ["convert", "clean"], "pdf": ["convert"], "png": [], "jpg": []}
 SOON = {
-    "docx": ["clean", "blackout"], "pptx": ["clean", "blackout"], "pdf": ["clean", "scan", "blackout"],
+    "docx": ["blackout"], "pptx": ["blackout"], "pdf": ["clean", "scan", "blackout"],
     "png": ["clean", "scan"], "jpg": ["clean", "scan"],
 }
 

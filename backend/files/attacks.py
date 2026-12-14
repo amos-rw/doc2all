@@ -262,3 +262,119 @@ def pdf_picture_bomb(side=20000):
     data = b"".join(packer.compress(row) for _ in range(side)) + packer.flush()
     picture = _stream(data, f"/Type /XObject /Subtype /Image /Width {side} /Height {side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode ")
     return pdf_pages(content="q 612 0 0 792 0 0 cm /Im1 Do Q", pictures="/Im1 6 0 R", more=[picture])
+
+
+# ---- Files full of hidden things, for cleaning. Every name and word in them is made up. ----
+
+W_MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+CODE_AS_TEXT = 'Sub AutoOpen(): Shell "cmd /c echo hi" End Sub'  # code written as text: cleaning must leave it alone
+_CT = "application/vnd.openxmlformats-officedocument"
+
+
+def _override(part, content_type):
+    return lambda xml: xml.replace("</Types>", f'<Override PartName="/{part}" ContentType="{content_type}"/></Types>')
+
+
+def _both(*changes):
+    def run(xml):
+        for change in changes:
+            xml = change(xml)
+        return xml
+    return run
+
+
+def docx_full_of_hidden_things(template_address="http://example.invalid/t.dotm"):
+    """A Word file with one of every kind of hidden content that cleaning knows."""
+    body = (
+        '<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>COMMENTED-TEXT</w:t></w:r><w:commentRangeEnd w:id="0"/>'
+        '<w:r><w:commentReference w:id="0"/></w:r></w:p>'
+        '<w:p><w:ins w:id="1" w:author="B. Person" w:date="2026-01-01T00:00:00Z"><w:r><w:t>INSERTED-TEXT</w:t></w:r></w:ins>'
+        '<w:del w:id="2" w:author="B. Person" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>DELETED-SECRET</w:delText></w:r></w:del></w:p>'
+        '<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN-SECRET</w:t></w:r><w:r><w:t>SHOWN-TEXT</w:t></w:r></w:p>'
+        f'<w:p><w:r><w:t xml:space="preserve">{CODE_AS_TEXT.replace(chr(34), "&quot;")}</w:t></w:r></w:p>'
+        '<w:p><w:r><w:object><o:OLEObject Type="Embed" ProgID="Excel.Sheet.12" ShapeID="s1" DrawAspect="Content" ObjectID="o1" r:id="rIdOle"/></w:object></w:r></w:p>'
+    )
+    comments = (f'<?xml version="1.0" encoding="UTF-8"?><w:comments xmlns:w="{W_MAIN}"><w:comment w:id="0" w:author="C. Person" w:initials="CP">'
+                '<w:p><w:r><w:t>COMMENT-SECRET</w:t></w:r></w:p></w:comment></w:comments>')
+    custom = ('<?xml version="1.0" encoding="UTF-8"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" '
+              'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" '
+              'pid="2" name="Client"><vt:lpwstr>CUSTOM-SECRET</vt:lpwstr></property></Properties>')
+    rel = lambda rid, kind, target, extra="": f'<Relationship Id="{rid}" Type="{R}/{kind}" Target="{target}"{extra}/>'
+    return rebuild("sample-letter.docx", {
+        "word/document.xml": _in_body(body),
+        "word/_rels/document.xml.rels": _add_relationship(
+            rel("rIdCom", "comments", "comments.xml") + rel("rIdOle", "oleObject", "embeddings/oleObject1.bin")
+            + '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>'),
+        "word/settings.xml": lambda xml: xml.replace("</w:settings>", f'<w:attachedTemplate xmlns:r="{R}" r:id="rIdT"/>'
+                                                     '<w:docVars><w:docVar w:name="client" w:val="DOCVAR-SECRET"/></w:docVars></w:settings>'),
+        "docProps/core.xml": lambda xml: xml.replace("<dc:creator></dc:creator>", "<dc:creator>AUTHOR-SECRET</dc:creator>")
+                                            .replace("<cp:lastModifiedBy></cp:lastModifiedBy>", "<cp:lastModifiedBy>EDITOR-SECRET</cp:lastModifiedBy>"),
+        "docProps/app.xml": lambda xml: xml.replace("</Properties>", "<Company>COMPANY-SECRET</Company></Properties>"),
+        "_rels/.rels": _add_relationship(
+            '<Relationship Id="rIdThumb" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail" Target="docProps/thumbnail.png"/>'
+            + rel("rIdCustom", "custom-properties", "docProps/custom.xml")),
+        "[Content_Types].xml": _both(
+            lambda xml: xml.replace(f"{_CT}.wordprocessingml.document.main+xml", "application/vnd.ms-word.document.macroEnabled.main+xml"),
+            lambda xml: xml.replace("<Default Extension=\"png\"", '<Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/><Default Extension="png"'),
+            _override("word/comments.xml", f"{_CT}.wordprocessingml.comments+xml"),
+            _override("docProps/custom.xml", f"{_CT}.custom-properties+xml"),
+            _override("word/vbaProject.bin", "application/vnd.ms-office.vbaProject")),
+    }, {
+        "word/comments.xml": comments,
+        "word/embeddings/oleObject1.bin": b"ATTACHED-SECRET" * 10,
+        "word/vbaProject.bin": b"MACRO-SECRET" * 10,
+        "word/_rels/settings.xml.rels": ('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                                         + _relationship("rIdT", "attachedTemplate", template_address) + "</Relationships>"),
+        "docProps/thumbnail.png": red_square(16),
+        "docProps/custom.xml": custom,
+    })
+
+
+def pptx_full_of_hidden_things():
+    """A PowerPoint file with a hidden slide, speaker notes, a comment, an attached object and a preview."""
+    notes = ('<?xml version="1.0" encoding="UTF-8"?><p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+             'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/>'
+             '<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="n"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+             '<p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>NOTES-SECRET</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>')
+    comments = ('<?xml version="1.0" encoding="UTF-8"?><p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+                '<p:cm authorId="0" dt="2026-01-01T00:00:00" idx="1"><p:pos x="10" y="10"/><p:text>COMMENT-SECRET</p:text></p:cm></p:cmLst>')
+    authors = ('<?xml version="1.0" encoding="UTF-8"?><p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+               '<p:cmAuthor id="0" name="C. Person" initials="CP" lastIdx="1" clrIdx="0"/></p:cmAuthorLst>')
+    frame = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="50" name="obj"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+             '<p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">'
+             '<p:oleObj progId="Excel.Sheet.12" r:id="rIdOle"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame>')
+    rel = lambda rid, kind, target: f'<Relationship Id="{rid}" Type="{R}/{kind}" Target="{target}"/>'
+    return rebuild("sample-slides.pptx", {
+        "ppt/slides/slide2.xml": lambda xml: xml.replace("<p:sld ", '<p:sld show="0" ', 1),
+        "ppt/slides/slide1.xml": lambda xml: xml.replace("</p:spTree>", frame + "</p:spTree>"),
+        "ppt/slides/_rels/slide1.xml.rels": _add_relationship(rel("rIdN", "notesSlide", "../notesSlides/notesSlide1.xml")
+                                                               + rel("rIdC", "comments", "../comments/comment1.xml")
+                                                               + rel("rIdOle", "package", "../embeddings/Sheet1.xlsx")),
+        "ppt/_rels/presentation.xml.rels": _add_relationship(rel("rIdA", "commentAuthors", "commentAuthors.xml")),
+        "docProps/core.xml": lambda xml: xml.replace("<dc:creator></dc:creator>", "<dc:creator>AUTHOR-SECRET</dc:creator>"),
+        "_rels/.rels": _add_relationship('<Relationship Id="rIdThumb" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail" Target="docProps/thumbnail.png"/>'),
+        "[Content_Types].xml": _both(
+            _override("ppt/notesSlides/notesSlide1.xml", f"{_CT}.presentationml.notesSlide+xml"),
+            _override("ppt/comments/comment1.xml", f"{_CT}.presentationml.comments+xml"),
+            _override("ppt/commentAuthors.xml", f"{_CT}.presentationml.commentAuthors+xml"),
+            _override("ppt/embeddings/Sheet1.xlsx", f"{_CT}.spreadsheetml.sheet")),
+    }, {
+        "ppt/notesSlides/notesSlide1.xml": notes,
+        "ppt/comments/comment1.xml": comments,
+        "ppt/commentAuthors.xml": authors,
+        "ppt/embeddings/Sheet1.xlsx": b"ATTACHED-SECRET" * 10,
+        "docProps/thumbnail.png": red_square(16),
+    })
+
+
+def docx_macro_under_another_name():
+    """A macro stored as if it were a picture. Only its link type says what it is."""
+    return rebuild("sample-letter.docx", {
+        "word/_rels/document.xml.rels": _add_relationship(
+            '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="media/picture.png"/>'),
+    }, {"word/media/picture.png": b"MACRO-SECRET" * 10})
+
+
+def docx_with_unused_part():
+    """A part that nothing points to: Word never shows it, but it travels with the file."""
+    return rebuild("sample-letter.docx", add={"word/notes-for-me.xml": '<?xml version="1.0"?><n>UNUSED-SECRET</n>', "extra/data.bin": b"UNUSED-SECRET"})

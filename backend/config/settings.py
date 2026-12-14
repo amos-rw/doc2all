@@ -83,6 +83,7 @@ PRIVATE_FILES_DIR = Path(config("PRIVATE_FILES_DIR", default=str(BASE_DIR / "pri
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # SR-09
 MAX_PAGES = 100  # SR-09
 UPLOADS_PER_HOUR = 20  # SR-09
+CHECKS_PER_HOUR = 60  # looking inside a file before cleaning starts a program each time (AC-09)
 MAX_ACTIVE_JOBS = 5  # jobs waiting or running at the same time (AC-09)
 MAX_EXPANSION = 100  # SR-14: refused when it grows more than this many times,
 MAX_EXPANDED_BYTES = 500 * 1024 * 1024  # or beyond this size

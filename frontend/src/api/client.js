@@ -8,8 +8,8 @@ const mode = import.meta.env.MODE === 'demo' ? 'demo' : import.meta.env.VITE_API
 export const isDemo = mode !== 'server' // some data is still made up
 export const realFiles = mode !== 'demo' // upload and convert use the server
 
-// Built on the server so far: upload, convert, report, download, delete and history.
-const BUILT = /^\/api\/(files|jobs|history)(\/[^/]+)?(\/(download|report))?$/
+// Built on the server so far: upload, check, convert, clean, report, download, delete and history.
+const BUILT = /^\/api\/(files|jobs|history)(\/[^/]+)?(\/(download|report|check))?$/
 const useServer = (path) => mode === 'server' || (mode === 'mixed' && BUILT.test(path))
 
 const NO_SERVER = 'The server is not answering. Is it running on port 8010?'

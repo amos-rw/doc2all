@@ -5,6 +5,7 @@ process limit, a clean environment without the server's secrets, a new LibreOffi
 job with macros and outside links switched off, and a refusal to run as an administrator (SR-12, SR-13, AC-06).
 """
 import ctypes
+import json
 import os
 import shutil
 import signal
@@ -240,6 +241,28 @@ def pdf_pages(source, folder, render=False, timeout=None):
     if code != 0 or not lines or not lines[-1].isdigit():
         raise ToolError("This PDF could not be read.")
     return int(lines[-1])
+
+
+_CLEAN_PROGRAM = Path(__file__).resolve().parent.parent / "files" / "clean_office.py"
+_clean_at_once = threading.BoundedSemaphore(2)
+
+
+def office_clean(source, kind, folder, target=None, remove=(), timeout=None):
+    """Looks for hidden content in a Word or PowerPoint file, or cleans it into `target`. Runs in a separate, limited
+    program (clean_office.py), never in the server process. Returns its counts; never text from the file."""
+    if target is None:
+        command = [sys.executable, "-I", str(_CLEAN_PROGRAM), "look", str(source), kind]
+    else:
+        command = [sys.executable, "-I", str(_CLEAN_PROGRAM), "clean", str(source), str(target), kind, ",".join(sorted(remove))]
+    with _clean_at_once:
+        code, output = run(command, timeout=timeout, folder=folder)
+    lines = output.strip().splitlines()
+    if code != 0 or not lines:
+        raise ToolError("This file could not be read. It may be damaged.")
+    try:
+        return json.loads(lines[-1])
+    except ValueError:
+        raise ToolError("This file could not be read. It may be damaged.") from None
 
 
 def tesseract(arguments, folder=None):
