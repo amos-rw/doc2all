@@ -45,10 +45,7 @@ def run(job_id):
         source = job.file
         _stage(job_id, 1)
         with tempfile.TemporaryDirectory(prefix="doc2all-job-", dir=settings.CONVERTER_WORKDIR or None, ignore_cleanup_errors=True) as folder:
-            if source.kind == "pdf":
-                _pdf_to_images(job_id, source, Path(folder))
-            else:
-                _clean_and_convert(job, source, Path(folder))
+            _pipeline(job, source, Path(folder))
     except (Job.DoesNotExist, StoredFile.DoesNotExist):
         return  # removed from History while we were working
     except tools.PdfRefused as refusal:
@@ -69,7 +66,7 @@ def _could_not(job_id):
 CLEAN_GROUPS = ("active", "attached", "author", "history", "comments", "hidden", "previews")
 GROUP_OF = {"macro": "active", "outside_link": "active", "outside_field": "active", "unused": "active", "attached": "attached", "author": "author",
             "history": "history", "comments": "comments", "hidden_text": "hidden", "hidden_slides": "hidden", "notes": "hidden",
-            "previews": "previews", "trailing": "active", "photo_details": "author"}
+            "previews": "previews", "trailing": "active", "photo_details": "author", "script": "active", "versions": "active"}
 
 
 def clean_findings(result, keep):
@@ -77,12 +74,12 @@ def clean_findings(result, keep):
     what its kind of file can hold, so a missing count is 0."""
     before, after, blocked = result["before"], result["after"], result["blocked"]
     found = {}
-    for part in ("macro", "outside_link", "outside_field"):
+    for part in ("macro", "script", "outside_link", "outside_field"):
         if before.get(part) or blocked.get(part):
             found[part] = max(before.get(part, 0), blocked.get(part, 0))
     if not found:
         found["no_active"] = 1
-    for part in ("unused", "trailing"):
+    for part in ("unused", "trailing", "versions"):
         if before.get(part):
             found[part] = before[part]
     for part, group in GROUP_OF.items():
@@ -93,11 +90,14 @@ def clean_findings(result, keep):
         found["rescan_problem"] = 1
         return found, "alert"
     found["rescan_clean"] = 1
+    if before.get("hidden_layers"):  # a PDF's hidden layers cannot be taken out: never "All clear"
+        found["hidden_layers"] = before["hidden_layers"]
+        return found, "kept"
     return found, "kept" if "attached" in keep and before.get("attached") else "clear"
 
 
-def _clean_and_convert(job, source, folder):
-    """Clean, convert, or clean and then convert the cleaned copy."""
+def _pipeline(job, source, folder):
+    """The chosen steps, in this order, each working on what the step before made: clean, then convert."""
     kind = source.kind
     working = folder / f"original.{kind}"
     storage.copy_to(source, working)
@@ -114,6 +114,9 @@ def _clean_and_convert(job, source, folder):
     if "convert" not in job.actions:
         _stage(job.id, 3)
         _keep(job.id, working.read_bytes(), kind, found, outcome, suffix="-clean")
+        return
+    if kind == "pdf":
+        _pdf_to_images(job.id, working, folder, found, outcome)
         return
     copy = folder / f"input.{kind}"
     removed = neutralize.safe_copy(working, copy, kind)
@@ -135,10 +138,8 @@ def _clean_and_convert(job, source, folder):
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
-def _pdf_to_images(job_id, source, folder):
+def _pdf_to_images(job_id, copy, folder, found, outcome):
     """The pages are drawn by a separate limited program; we only pack the pictures it made into one .zip."""
-    copy = folder / "input.pdf"
-    storage.copy_to(source, copy)
     _stage(job_id, 2)
     pages = tools.pdf_pages(copy, folder, render=True, timeout=settings.CONVERTER_TIMEOUT * 3)
     _stage(job_id, 3)
@@ -150,7 +151,7 @@ def _pdf_to_images(job_id, source, folder):
         for picture in pictures:
             box.write(picture, picture.name)
     with open(packed, "rb") as content:
-        _keep(job_id, iter(lambda: content.read(1024 * 1024), b""), "zip", {"pages_drawn": pages, "only_visible": 1}, "converted", suffix="-pages")
+        _keep(job_id, iter(lambda: content.read(1024 * 1024), b""), "zip", {**found, "pages_drawn": pages, "only_visible": 1}, outcome, suffix="-pages")
 
 
 def _keep(job_id, content, kind, found, outcome, suffix=""):

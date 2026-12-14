@@ -52,6 +52,9 @@ FINDINGS = {
     "could_not_convert": (False, "This file could not be converted", "It may be damaged or protected by a password.", "Failed"),
     "deleted_meanwhile": (False, "The file was deleted", "Nothing was made from it.", "Stopped"),
     "unused": (True, "Unknown or unused parts removed: {n}", "Parts the file does not need. They never show, but they could carry data.", "Removed"),
+    "script": (True, "Scripts and automatic actions removed: {n}", "They could run when the file is opened.", "Removed"),
+    "versions": (True, "Earlier versions removed: {n}", "Old content kept at the end of the file, which some readers can bring back.", "Removed"),
+    "hidden_layers": (False, "Hidden layers found: {n}", "I cannot take them out of a PDF. Convert to images keeps only what shows.", "Kept"),
     "trailing": (True, "Data hidden after the picture removed", "A picture can carry a whole other file after its end.", "Removed"),
     "no_active": (True, "Nothing that runs by itself was found", "No macros, controls or outside links.", "Checked"),
     "rescan_clean": (True, "Scanned again", "Nothing hidden that can run is left.", "Clean"),
@@ -75,6 +78,18 @@ def _groups(kind, found):
         details = _many(found["photo_details"], "block of details", "blocks of details") + (", with a location" if found["location"] else "")
         groups = [("active", "always", "Hidden data that does not belong", hidden, True, True),
                   ("author", "choice", "Camera, date, place and notes", details, True, found["photo_details"])]
+        return [{"key": key, "rule": rule, "title": title, "detail": detail, "remove": remove} for key, rule, title, detail, remove, count in groups if count]
+    if kind == "pdf":
+        active = [_many(found["script"], "script or automatic action", "scripts or automatic actions"),
+                  _many(found["outside_link"], "outside action"), _many(found["versions"], "earlier version")]
+        active = ", ".join(a for a in active if not a.startswith("0 ")) or "None found"
+        groups = [
+            ("active", "always", "Runs by itself or reaches outside", active, True, True),
+            ("attached", "keepable", "Attached files", f"{_many(found['attached'], 'file')}. If you keep them, I cannot say All clear.", True, found["attached"]),
+            ("author", "choice", "Who made the file", _many(found["author"], "name or stored detail", "names or stored details"), True, found["author"]),
+            ("comments", "choice", "Comments and marks", _many(found["comments"], "comment or mark", "comments or marks"), False, found["comments"]),
+            ("previews", "choice", "Page previews", _many(found["previews"], "small preview"), True, found["previews"]),
+        ]
         return [{"key": key, "rule": rule, "title": title, "detail": detail, "remove": remove} for key, rule, title, detail, remove, count in groups if count]
     active = [_many(found["macro"], "macro or control", "macros or controls"), _many(found["outside_link"], "outside link"),
               _many(found["outside_field"], "fetching field"), _many(found["unused"], "unused part")]

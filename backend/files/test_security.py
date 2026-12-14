@@ -457,6 +457,71 @@ class PictureCleanTests(FilesCase):
         self.assertLess(time.monotonic() - started, 20)
 
 
+class PdfCleanTests(FilesCase):
+    """SR-15 for PDF: scripts, outside actions and earlier versions always go; the user chooses the rest."""
+
+    cleaned = CleanTests.cleaned
+    check = CleanTests.check
+    titles = CleanTests.titles
+    ALL = ()
+
+    def pdf(self, body):
+        return PdfReader(io.BytesIO(body))
+
+    def test_the_check_lists_counts_only(self):
+        _file, response = self.check("a.pdf", attacks.pdf_full_of_hidden_things())
+        groups = {g["key"]: g for g in response.json()["groups"]}
+        self.assertEqual(list(groups), ["active", "attached", "author", "comments", "previews"])
+        self.assertEqual(groups["active"]["detail"], "4 scripts or automatic actions, 1 outside action")
+        self.assertNotRegex(response.content, SECRETS)
+
+    def test_everything_removed_the_page_and_its_web_link_stay(self):
+        report, download, body = self.cleaned("a.pdf", attacks.pdf_full_of_hidden_things(), keep=[])
+        self.assertEqual(report["outcome"], "clear", report)
+        self.assertEqual(download["Content-Type"], "application/pdf")
+        self.assertNotRegex(body, SECRETS)
+        pdf = self.pdf(body)
+        self.assertIn("A made-up page", pdf.pages[0].extract_text())
+        self.assertIsNone(pdf.metadata)
+        self.assertEqual([a.get_object()["/A"]["/URI"] for a in pdf.pages[0]["/Annots"]], ["https://example.org/"])
+        for line in ("Scripts and automatic actions removed: 4", "Outside links blocked: 1", "Attached files and objects removed: 2",
+                     "Names and other stored details removed: 3", "Comments removed: 1", "Preview pictures removed: 1", "Scanned again"):
+            self.assertIn(line, self.titles(report))
+
+    def test_scripts_go_even_when_asked_to_keep_them(self):
+        report, _download, body = self.cleaned("a.pdf", attacks.pdf_full_of_hidden_things(), keep=["active", "attached", "author", "comments", "previews"])
+        for gone in (b"SCRIPT-SECRET", b"XFA-SECRET", b"cmd.exe"):
+            self.assertNotIn(gone, body)
+        self.assertIn(b"ATTACHED-SECRET", body)
+        self.assertEqual(report["outcome"], "kept")
+
+    def test_an_earlier_version_at_the_end_of_the_file_is_removed(self):
+        report, _download, body = self.cleaned("a.pdf", attacks.pdf_with_earlier_version())
+        self.assertNotIn(b"OLD-SECRET", body)
+        self.assertIn("Earlier versions removed: 1", self.titles(report))
+
+    def test_a_script_in_a_bookmark_is_removed(self):
+        content = attacks.pdf_pages(catalog_extra="/Outlines 6 0 R ", more=[
+            "<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>",
+            "<< /Title (Chapter) /Parent 6 0 R /First 8 0 R /Last 8 0 R /A << /S /GoTo /D [3 0 R /Fit] >> >>",
+            "<< /Title (Inside) /Parent 7 0 R /Next 7 0 R /A << /S /JavaScript /JS (app.alert('BOOKMARK-SECRET')) >> >>"])  # also a loop
+        report, _download, body = self.cleaned("a.pdf", content)
+        self.assertNotIn(b"/JavaScript", body)
+        self.assertIn("Scripts and automatic actions removed: 1", self.titles(report))
+
+    def test_hidden_layers_are_never_all_clear(self):
+        layer = attacks.pdf_pages(catalog_extra="/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >> ", more=["<< /Type /OCG /Name (Layer) >>"])
+        report, _download, _body = self.cleaned("a.pdf", layer)
+        self.assertEqual(report["outcome"], "kept")
+        self.assertIn("Hidden layers found: 1", self.titles(report))
+
+    def test_clean_then_images_draws_the_clean_copy(self):
+        report, download, _body = self.cleaned("a.pdf", attacks.pdf_full_of_hidden_things(), actions=["convert", "clean"])
+        self.assertEqual((report["outcome"], report["actions"]), ("clear", ["clean", "convert"]))
+        self.assertIn("a-pages.zip", download["Content-Disposition"])
+        self.assertIn("Pages saved as images: 1", self.titles(report))
+
+
 class ProgramLimitTests(SimpleTestCase):
     """AC-05 and AC-06: a program that runs too long, takes too much, or looks for secrets."""
 

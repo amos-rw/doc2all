@@ -62,7 +62,7 @@ class UploadTests(FilesCase):
         stored = sorted(p.name for p in self.folder.iterdir())
         self.assertEqual(stored, sorted(StoredFile.objects.values_list("stored_name", flat=True)))
         self.assertTrue(all("letter" not in name for name in stored))
-        self.assertEqual(first["allowed"], ["convert"])
+        self.assertEqual(first["allowed"], ["convert", "clean"])
 
     def test_only_work_that_exists_can_be_started(self):
         file = self.upload("photo.png", attacks.red_square()).json()  # picture work is not built yet

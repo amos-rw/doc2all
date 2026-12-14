@@ -9,7 +9,7 @@ It is a project for the module *Application Security Technologies*, to show secu
 development life cycle (SDLC)**.
 
 > Status: requirements and design written. All pages work. Upload, convert (Word and PowerPoint to PDF, and PDF to
-> images) and clean (Word, PowerPoint and pictures) run on the server and have been security tested
+> images) and clean (Word, PowerPoint, pictures and PDF) run on the server and have been security tested
 > ([upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md),
 > [clean](docs/testing/clean.md)); the other pages still use made-up demo data. **There are no accounts yet: for a developer's own computer only.**
 

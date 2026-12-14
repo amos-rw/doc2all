@@ -192,7 +192,7 @@ _TEXT = "BT /F1 24 Tf 72 720 Td (A made-up page for testing Doc2All) Tj ET"
 _FONT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 
 
-def pdf_pages(count=1, size=(612, 792), content=_TEXT, pictures="", page_extra="", catalog_extra="", more=()):
+def pdf_pages(count=1, size=(612, 792), content=_TEXT, pictures="", page_extra="", catalog_extra="", more=(), trailer_extra=""):
     """A plain PDF with `count` pages. `more` are extra objects, numbered from 4 + count * 2."""
     kids = " ".join(f"{4 + i * 2} 0 R" for i in range(count))
     objects = [f"<< /Type /Catalog /Pages 2 0 R {catalog_extra}>>", f"<< /Type /Pages /Kids [{kids}] /Count {count} >>", _FONT]
@@ -200,7 +200,7 @@ def pdf_pages(count=1, size=(612, 792), content=_TEXT, pictures="", page_extra="
         objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {size[0]} {size[1]}] /Contents {5 + i * 2} 0 R "
                        f"/Resources << /Font << /F1 3 0 R >> /XObject << {pictures} >> >> {page_extra}>>")
         objects.append(_stream(content))
-    return _pdf([*objects, *more])
+    return _pdf([*objects, *more], trailer_extra)
 
 
 def pdf_reaching_out(address):
@@ -431,3 +431,38 @@ def png_with_padded_block():
     """A block of fixed size (pixel size, 9 bytes) made longer to carry text."""
     plain = red_square(32)
     return plain[:33] + _png_chunk(b"pHYs", struct.pack(">IIB", 2835, 2835, 1) + b"PADDED-SECRET") + plain[33:]
+
+
+def pdf_full_of_hidden_things():
+    """A PDF with one of every kind of hidden content that cleaning knows. Objects 6 to 19 follow the one page."""
+    return pdf_pages(
+        catalog_extra="/OpenAction 6 0 R /Names << /JavaScript 8 0 R /EmbeddedFiles 13 0 R >> /Metadata 14 0 R /AcroForm << /Fields [] /XFA 19 0 R >> ",
+        page_extra="/AA << /O 7 0 R >> /Annots [9 0 R 10 0 R 11 0 R 12 0 R] /Thumb 15 0 R ",
+        trailer_extra="/Info 16 0 R ",
+        more=[
+            "<< /S /JavaScript /JS (app.alert('SCRIPT-SECRET')) >>",                                        # 6
+            "<< /S /JavaScript /JS (app.alert('PAGE-SCRIPT-SECRET')) >>",                                   # 7
+            "<< /Names [(a) 6 0 R] >>",                                                                      # 8
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /Launch /F (cmd.exe) >> >>",          # 9
+            "<< /Type /Annot /Subtype /Text /Rect [20 20 40 40] /T (COMMENT-AUTHOR-SECRET) /Contents (COMMENT-SECRET) >>",  # 10
+            "<< /Type /Annot /Subtype /FileAttachment /Rect [50 50 60 60] /FS 17 0 R >>",                   # 11
+            "<< /Type /Annot /Subtype /Link /Rect [70 70 90 90] /A << /S /URI /URI (https://example.org/) >> >>",  # 12
+            "<< /Names [(notes.txt) 17 0 R] >>",                                                             # 13
+            _stream("<x:xmpmeta>XMP-SECRET</x:xmpmeta>", "/Type /Metadata /Subtype /XML "),                  # 14
+            _stream(b"THUMB-SECRET".ljust(48, b"\x00"), "/Width 4 /Height 4 /ColorSpace /DeviceRGB /BitsPerComponent 8 "),  # 15
+            "<< /Author (AUTHOR-SECRET) /Title (TITLE-SECRET) >>",                                          # 16
+            "<< /Type /Filespec /F (notes.txt) /EF << /F 18 0 R >> >>",                                     # 17
+            _stream("ATTACHED-SECRET", "/Type /EmbeddedFile "),                                              # 18
+            _stream("<xdp>XFA-SECRET</xdp>"),                                                                # 19
+        ])
+
+
+def pdf_with_earlier_version():
+    """The page first said OLD-SECRET; a later version, added at the end, changed it. Readers show the new one."""
+    base = pdf_pages(content="BT /F1 24 Tf 72 720 Td (OLD-SECRET) Tj ET")
+    previous = int(base.rsplit(b"startxref", 1)[1].split()[0])
+    update = b"5 0 obj\n" + _stream(_TEXT) + b"\nendobj\n"
+    xref = len(base) + len(update)
+    section = (f"xref\n0 1\n0000000000 65535 f \n5 1\n{len(base):010d} 00000 n \n"
+               f"trailer\n<< /Size 6 /Root 1 0 R /Prev {previous} >>\nstartxref\n{xref}\n%%EOF\n").encode()
+    return base + update + section

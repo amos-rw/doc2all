@@ -244,7 +244,8 @@ def pdf_pages(source, folder, render=False, timeout=None):
 
 
 _FILES = Path(__file__).resolve().parent.parent / "files"
-_CLEAN_PROGRAMS = {"docx": "clean_office.py", "pptx": "clean_office.py", "png": "clean_picture.py", "jpg": "clean_picture.py"}
+_CLEAN_PROGRAMS = {"docx": "clean_office.py", "pptx": "clean_office.py", "png": "clean_picture.py", "jpg": "clean_picture.py",
+                   "pdf": "clean_pdf.py"}
 _clean_at_once = threading.BoundedSemaphore(2)
 
 

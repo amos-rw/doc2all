@@ -7,7 +7,7 @@ Tested on 14 December 2026 on Windows 11 with Django 5.2 and LibreOffice 26.8.3.
 The attacks are repeated as automated tests in [`backend/files/test_security.py`](../../backend/files/test_security.py)
 (`CleanTests`).
 
-**Done so far: Word and PowerPoint, and pictures (PNG, JPG).** PDF is cleaned in a later step.
+**Done: Word and PowerPoint, pictures (PNG, JPG) and PDF.**
 
 ## How it is built
 
@@ -42,6 +42,20 @@ The attacks are repeated as automated tests in [`backend/files/test_security.py`
 | 3 | A JPEG whose basic header block (JFIF, always kept) was padded with text | The text stayed | Only the standard 14 bytes are kept; its small preview goes with the camera details; anything more always goes. Same for the Adobe colour block (12 bytes) | SR-15 | `test_padding_inside_blocks_that_are_kept` |
 | 4 | A PNG block of fixed size (pixel size, 9 bytes) made longer to carry text | The text stayed | A block of fixed size with another size is removed; a wrong header makes the file refused | SR-15 | `test_padding_inside_blocks_that_are_kept` |
 
+| 5 | A PDF bookmark whose action is a script (also inside another bookmark, and in a loop) | Not counted, and the script stayed | Every bookmark is visited once; a script or outside action in it is removed | SR-15, AC-06 | `test_a_script_in_a_bookmark_is_removed` |
+| 6 | A PDF whose removed parts (attached file, preview, form data, XMP) are still written because objects were copied before the removal | The removed content stayed in the bytes | The clean PDF is written a second time from a fresh reading, so only what the pages use is copied | SR-15 | `test_everything_removed_the_page_and_its_web_link_stay` |
+
+## PDF
+
+- A separate program, [`backend/files/clean_pdf.py`](../../backend/files/clean_pdf.py) (pypdf), writes the file again
+  from the start. **Always removed:** scripts (document, page, field, mark, bookmark and opening actions), forms of the
+  XFA kind, media, outside actions (start a program, send a form, open another file), and **earlier versions** kept at
+  the end of the file. A web link the reader may click stays.
+- **Removed unless kept:** attached files. **The user's choice:** document details and XMP data, comments and marks
+  (kept unless asked), page previews.
+- **Hidden layers cannot be taken out** of a PDF. They are counted, the report says so, and the outcome is never
+  "All clear". Convert to images keeps only what shows.
+
 ## Pictures
 
 - A separate program, [`backend/files/clean_picture.py`](../../backend/files/clean_picture.py), reads the picture as a
@@ -72,7 +86,7 @@ The attacks are repeated as automated tests in [`backend/files/test_security.py`
 | --- | --- | --- |
 | Clean files were opened with LibreOffice, not with Microsoft Word or PowerPoint | Word is stricter about the parts of a file | Open the clean samples in Word during testing |
 | Text made invisible by colour (white on white) or a tiny size is not found | It can still be read by copying | Look at with black out, which reads the text |
-| PDF is not cleaned yet | Its hidden data stays | Next step of this piece |
+| PDF text hidden by colour, size or position (white text, text off the page, text under a picture) is not found | It stays in the clean PDF | Black out reads the text; Convert to images keeps only what shows |
 | A colour profile (ICC) in a picture is kept, and it can hold short texts | Removing it would change the colours | Look at the profile's text when black out reads pictures |
 | Data hidden in the picture itself (in its pixels) is not found | Only decoding and redrawing would remove it, which changes the picture | Not planned: the report says only what was checked |
 | The cleaning program runs as the server's user | A flaw in Python's XML reader would get that user's access | The separate runner in a container at deployment |
