@@ -250,12 +250,12 @@ def coverage_figure():
     return (f'<figure class="cover-fig">{"".join(bars)}<div class="cvkey"><span class="k0"></span>Before applying the method '
             f'<span class="k1"></span>Now</div><figcaption>Figure 4.12 · % threats handled in each phase = handled ÷ total × 100 '
             f'(Usman and Niaz, 2018). In their case study each phase handled 22.73%.</figcaption></figure>'
-            '<div class="tw"><table><thead><tr><th>Hypothesis of the paper</th><th>Measured in Doc2All</th><th>Result</th></tr></thead><tbody>'
-            f'<tr><td>H1: every threat is stated as a requirement</td><td>Before: {NUMBERS["requirements_before"]["handled"]} of {NUMBERS["threats"]} threats had a requirement '
+            '<div class="tw"><table><thead><tr><th>Hypothesis of the paper (H0)</th><th>Measured in Doc2All</th><th>Result</th></tr></thead><tbody>'
+            f'<tr><td>1. Every threat is stated as a requirement</td><td>Before: {NUMBERS["requirements_before"]["handled"]} of {NUMBERS["threats"]} threats had a requirement '
             f'({NUMBERS["security_requirements_before"]} requirements). Now: {NUMBERS["requirements"]["handled"]} of {NUMBERS["threats"]} ({NUMBERS["security_requirements"]} requirements).</td>'
             f'<td>Held only after SR-30 and SR-31 were added</td></tr>'
-            f'<tr><td>H2: what requirements handle, design handles too</td><td>Requirements {req:.2f}%, design {des:.2f}%</td><td>{"Holds" if req == des else "Does not hold"}</td></tr>'
-            f'<tr><td>H3: what requirements handle, tests handle too</td><td>Requirements {req:.2f}%, testing {tst:.2f}%</td>'
+            f'<tr><td>2. What the requirements handle, the design handles</td><td>Requirements {req:.2f}%, design {des:.2f}%</td><td>{"Holds" if req == des else "Does not hold"}</td></tr>'
+            f'<tr><td>3. What the requirements handle, the tests handle</td><td>Requirements {req:.2f}%, testing {tst:.2f}%</td>'
             f'<td>{"Holds" if req == tst else f"Not yet: {waiting} threats wait for accounts and the administrator pages"}</td></tr>'
             '</tbody></table></div>')
 
