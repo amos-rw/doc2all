@@ -11,7 +11,7 @@ development life cycle (SDLC)**.
 > Status: requirements and design written. All pages work. Upload, convert (Word and PowerPoint to PDF, and PDF to
 > images), clean (Word, PowerPoint, pictures and PDF), scan to text and black out run on the server and have been security tested
 > ([upload and convert](docs/testing/upload-and-convert.md), [PDF to images](docs/testing/pdf-to-images.md),
-> [clean](docs/testing/clean.md), [scan to text](docs/testing/scan-to-text.md), [black out](docs/testing/blackout.md)); the other pages still use made-up demo data. **There are no accounts yet: for a developer's own computer only.**
+> [clean](docs/testing/clean.md), [scan to text](docs/testing/scan-to-text.md), [black out](docs/testing/blackout.md)); accounts are real: password, a required second step (emailed code or passkey), forgot password and sessions ([accounts](docs/testing/accounts.md)). Emails are printed in the server window. **For a developer's own computer only.**
 
 ## What it does
 
@@ -73,24 +73,29 @@ Start the pages in a second window, then open <http://localhost:5180>:
 npm.cmd --prefix frontend run dev
 ```
 
-Upload and convert use the server; try them with the made-up files in `samples/public/`. Everything else is demo data
-inside the browser.
+Every page uses the server. Make two made-up accounts once (this works only in development mode):
 
-| Demo sign-in | Value |
+```
+.venv\Scripts\python backend\manage.py make_demo_users
+```
+
+| Made-up sign-in | Value |
 | --- | --- |
 | User | `amos@example.com` |
 | Administrator | `admin@example.com` |
 | Password | `doc2all-demo-pass` |
-| Every emailed code | `123456` |
+| Emailed code | printed in the server window: look for `Your Doc2All code` |
 
-A passkey is pretended. The **Demo** button in a corner of the page makes time pass, adds a security notice or starts
-the demo again.
+Try files with the made-up documents in `samples/public/`. A passkey works in a browser that offers one on `localhost`.
+`make_admin <email>` gives the administrator role; no page can.
+
+In the demo (`run demo`, no server) every code is `123456`, a passkey is pretended, and the **Demo** button makes time
+pass, adds a security notice or starts again.
 
 | To | Run |
 | --- | --- |
 | See every page without the server | `npm.cmd --prefix frontend run demo` |
-| Use only the real server | set `VITE_API` to `server` before starting the pages |
-| Test the server and its protections | `.venv\Scripts\python backend\manage.py test core files` |
+| Test the server and its protections | `.venv\Scripts\python backend\manage.py test core accounts files` |
 | Check the threat model and print its coverage | `.venv\Scripts\python backend\manage.py check_threat_model` |
 | Check that no audit line was altered | `.venv\Scripts\python backend\manage.py check_audit` |
 | Check the demo server against the design | `npm.cmd --prefix frontend test` |
@@ -103,7 +108,7 @@ the demo again.
 
 | Folder | What is in it |
 | --- | --- |
-| `backend/` | The Django server: `core/` (programs), `files/` (upload, convert, history) |
+| `backend/` | The Django server: `core/` (programs, limits, audit), `accounts/` (sign-in, passkeys, notices), `files/` (upload, convert, history) |
 | `frontend/` | The React pages. `src/api/mock/` is the demo server |
 | `docs/` | The report, the designs and the development plan |
 | `docs/design/` | Sources and builders for the diagram, the screens and the report |

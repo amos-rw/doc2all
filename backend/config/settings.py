@@ -42,16 +42,32 @@ AUDIT_KEY = config("AUDIT_KEY", default="") or (_local_key(BASE_DIR / "audit.key
 if not AUDIT_KEY:
     raise ImproperlyConfigured("Set AUDIT_KEY.")
 
-# Django's sign-in apps are not installed yet. Add our own user model before adding them.
+# Accounts are our own (accounts/models.py). Django's sign-in app is not installed: only its password hashers are used.
 INSTALLED_APPS = [
     "rest_framework",
     "core",
+    "accounts",
     "files",
 ]
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # Argon2id, slow and salted (SR-01)
+
+# Passkeys (SR-28) work only on this domain, from these page addresses.
+WEBAUTHN_RP_ID = config("WEBAUTHN_RP_ID", default="localhost")
+WEBAUTHN_ORIGINS = [o for o in config("WEBAUTHN_ORIGINS", default="http://localhost:5180").split(",") if o]
+
+# Email carries codes and notices only. On a developer's computer it is printed in the server window.
+EMAIL_BACKEND = config("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend" if DEBUG else "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_HOST = config("EMAIL_HOST", default="")
+EMAIL_PORT = config("EMAIL_PORT", default=587, cast=int)
+EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = True
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="Doc2All <no-reply@doc2all.local>")
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "core.limits.RequestSize",
+    "accounts.auth.Cookies",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -68,12 +84,12 @@ DATABASES = {"default": {
 }}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# JSON in and out. No sign-in yet: when accounts arrive, the default becomes "signed in only".
+# JSON in and out. Every call needs a signed-in user unless it is marked open (SR-07).
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
-    "DEFAULT_AUTHENTICATION_CLASSES": [],
-    "DEFAULT_PERMISSION_CLASSES": ["core.csrf.FormToken"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["accounts.auth.SessionCookie"],
+    "DEFAULT_PERMISSION_CLASSES": ["core.csrf.FormToken", "accounts.auth.SignedIn"],
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "core.errors.handler",
 }

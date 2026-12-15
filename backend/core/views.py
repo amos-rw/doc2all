@@ -1,19 +1,13 @@
 from django.conf import settings
 from django.http import Http404
-from django.middleware.csrf import get_token
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from . import tools
 
 
 @api_view(["GET"])
-def session(request):
-    """Who am I, and the form token. There are no accounts yet, so nobody is signed in."""
-    return Response({"state": "signed_out", "formToken": get_token(request)})
-
-
-@api_view(["GET"])
+@permission_classes([])
 def dev_health(request):
     """A helper for developers: is the server up, and are the processing programs installed?
 

@@ -44,8 +44,9 @@ These cost nothing now and are hard to add later:
 3. Server: upload and private storage.
 4. Server features, one at a time: convert, clean, scan to text, black out, safety report, history and deletion.
 5. Accounts: register, email code, sign-in, second step, passkeys, forgot password, sessions. Every file then gets an owner,
-   the owner check is added, and every call that is not marked open needs a sign-in.
-6. Notices, settings, account deletion, administrator pages, audit log.
+   the owner check is added, and every call that is not marked open needs a sign-in. Done together with step 6, so that
+   no page is left on demo data: notices, settings, account deletion and the two read-only administrator calls.
+6. Administrator pages and audit log, finished and tested (the calls exist since step 5).
 7. Testing: one test per abuse case, `bandit`, `pip-audit`, `npm audit`, OWASP ZAP. Record each finding, fix, retest.
 8. Deployment checklist (PostgreSQL, secrets, HTTPS, debug off) and maintenance plan.
 
@@ -55,20 +56,22 @@ Protections that need an account, such as the owner check and the limit per user
 
 | Piece | Works | Protected and tested |
 | --- | --- | --- |
-| Upload | yes | yes, except what needs accounts |
+| Upload | yes | yes, with the owner and the limit per user |
 | Convert Word and PowerPoint to PDF | yes | yes, except a separate runner (deployment) |
 | Convert PDF to images (one `.zip` of PNG pages) | yes | yes, except a separate runner (deployment) |
 | Clean Word and PowerPoint (also before convert) | yes | yes, except a separate runner (deployment) |
 | Clean PNG and JPG pictures, and PDF | yes | yes, except a separate runner (deployment) |
-| Download, history, delete, 24-hour timer, audit log | yes | yes, except what needs accounts |
+| Download, history, delete, 24-hour timer, audit log | yes | yes, with the owner check and user ids in the log |
 | Scan to text (on our server) | yes | yes; an outside service is not set up |
 | Black out (Word, PowerPoint, PDF) | yes | yes |
-| Threat model (Usman and Niaz, 2018): 36 threats, checked by `check_threat_model` | yes | 28 of 36 tested; the rest wait for accounts, admin pages, deployment |
-| Accounts, notices, administrator pages | demo data | |
+| Threat model (Usman and Niaz, 2018): 36 threats, checked by `check_threat_model` | yes | 36 of 36 tested (28 fully); most of the other 8 wait for deployment |
+| Accounts: register, code, sign-in, second step, passkeys, forgot password, sessions | yes; email is printed in the server window | yes |
+| Notices, settings, account deletion | yes | yes |
+| Administrator pages (read only) | yes | role and "no names" tested; step 6 finishes them |
 
 What was attacked, fixed and left open: [security testing of upload and convert](testing/upload-and-convert.md) and
 [of PDF to images](testing/pdf-to-images.md), [of clean](testing/clean.md), [of scan to text](testing/scan-to-text.md)
-[of black out](testing/blackout.md), and [the threats of Usman and Niaz](testing/paper-threats.md).
+[of black out](testing/blackout.md), [of accounts](testing/accounts.md), and [the threats of Usman and Niaz](testing/paper-threats.md).
 
 Rules for the next pieces that open files:
 
@@ -80,11 +83,12 @@ Rules for the next pieces that open files:
 ## Pages and demo server
 
 - The pages talk to the server only through `frontend/src/api/calls.js`: the 41 calls of the design.
-- While building (the default) the calls the server already has go to it, listed in `frontend/src/api/client.js`. The
-  rest are answered by `frontend/src/api/mock/`, with the design's rules (who may ask, codes, lock-out, confirmation,
-  owner check). `npm run demo` answers everything there; `VITE_API=server` leaves it out of the build.
+- `npm run dev` sends every call to the server. `npm run demo` answers every call in the browser with
+  `frontend/src/api/mock/`, which follows the design's rules (who may ask, codes, lock-out, confirmation, owner check).
 - The demo rules are **not protection**. Anyone can change what runs in a browser. The server must enforce every rule.
-- `frontend/src/api/passkey.js` pretends. WebAuthn replaces it with the accounts.
+- `frontend/src/api/passkey.js` uses the browser's WebAuthn with the server's options. In demo mode it pretends.
+- On a developer's computer, email goes to the server window (Django's console email). A real mail service is set in
+  `.env` (`EMAIL_BACKEND`, `EMAIL_HOST`...) at deployment, step 8.
 - When a call changes, change the design list, the demo server and `npm test` together.
 
 ## Code to reuse

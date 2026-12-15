@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from accounts.testing import make_user, sign_in
 from core import tools
 
 from . import attacks
@@ -24,6 +25,8 @@ class FilesCase(TestCase):
         overrides = override_settings(PRIVATE_FILES_DIR=self.folder, JOBS_INLINE=True)
         overrides.enable()
         self.addCleanup(overrides.disable)
+        self.user = make_user()
+        sign_in(self.client, self.user)
 
     def upload(self, name, content):
         return self.client.post("/api/files", {"file": SimpleUploadedFile(name, content)})

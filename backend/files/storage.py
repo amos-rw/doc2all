@@ -18,7 +18,7 @@ def path_of(record):
     return Path(settings.PRIVATE_FILES_DIR) / record.stored_name
 
 
-def save(chunks, *, shown_name, kind, job=None, delete_after=None):
+def save(chunks, *, shown_name, kind, owner_id, job=None, delete_after=None):
     """Writes the content under a new random name and returns its record."""
     folder = Path(settings.PRIVATE_FILES_DIR)
     folder.mkdir(parents=True, exist_ok=True)
@@ -29,7 +29,7 @@ def save(chunks, *, shown_name, kind, job=None, delete_after=None):
             target.write(chunk)
             size += len(chunk)
     return StoredFile.objects.create(
-        job=job, shown_name=shown_name, stored_name=stored_name, kind=kind, size=size,
+        owner_id=owner_id, job=job, shown_name=shown_name, stored_name=stored_name, kind=kind, size=size,
         delete_after=delete_after or timezone.now() + KEEP_FOR,
     )
 
@@ -56,4 +56,4 @@ def purge_expired():
     for record in StoredFile.objects.filter(deleted_at__isnull=True, delete_after__lte=timezone.now()):
         remove_content(record)
         if record.job_id is None:
-            audit.record("Delete after 24 hours", target=record.id)
+            audit.record("Delete after 24 hours", target=record.id, actor=record.owner_id or "")

@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, override_settings
 
+from accounts.testing import sign_in
 from core import tools
 from core.models import AuditLine
 
@@ -176,6 +177,7 @@ class DisclosureTests(FilesCase):
     @override_settings(DEBUG=False)
     def test_an_unexpected_error_says_nothing_inside(self):
         client = Client(raise_request_exception=False)
+        sign_in(client, self.user)
         with mock.patch("files.views.gate.check", side_effect=RuntimeError("C:\\Users\\secret\\path SECRET")):
             answer = client.post("/api/files", {"file": SimpleUploadedFile("a.pdf", attacks.pdf_pages())})
         self.assertEqual(answer.status_code, 500)

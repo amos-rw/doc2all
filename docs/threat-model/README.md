@@ -8,9 +8,9 @@ Made by `python manage.py check_threat_model --write` from [`threat-model.json`]
 | --- | --- | --- |
 | Requirements | 34 / 36 = 94.44 % | 36 / 36 = 100.00 % |
 | Design | 32 / 36 = 88.89 % | 36 / 36 = 100.00 % |
-| Testing | 23 / 36 = 63.89 % | 28 / 36 = 77.78 % |
+| Testing | 23 / 36 = 63.89 % | 36 / 36 = 100.00 % |
 
-Security objectives: 6. Threats: 36. Security requirements: 29 before, 31 now. Fully tested: 19; partly: 9; planned: 8.
+Security objectives: 6. Threats: 36. Security requirements: 29 before, 31 now. Fully tested: 28; partly: 8; planned: 0.
 
 ## Security objectives
 
@@ -41,7 +41,7 @@ Security objectives: 6. Threats: 36. Security requirements: 29 before, 31 now. F
 | X3 | Tesseract | Reads text from pictures. |
 | X4 | pypdf | Cleans PDF files in a separate program. |
 | X5 | Django and Django REST framework | Every request, session and database query passes through them. |
-| X6 | Email service | Will carry one-time codes and notices (step 5). |
+| X6 | Email service | Carries one-time codes and notices. |
 | X7 | The operating system | Memory, process and time limits are set through it. |
 
 ## Entry points
@@ -49,11 +49,11 @@ Security objectives: 6. Threats: 36. Security requirements: 29 before, 31 now. F
 | Id | Name | Description | Trust |
 | --- | --- | --- | --- |
 | E1 | Web port (HTTPS) | Every page and API call; HTTP only redirects to HTTPS outside development. | Anyone |
-| E2 | Upload (POST /api/files) | Takes a file and its name; the gate decides the type. | Signed-in user (step 5) |
+| E2 | Upload (POST /api/files) | Takes a file and its name; the gate decides the type. | Signed-in user |
 | E3 | Job choices (POST /api/jobs) | Which work to do, what to keep, what to black out, where to read. | Owner |
 | E4 | Look inside (GET /api/files/{id}/check, /matches) | Starts a program that looks inside the file. | Owner |
 | E5 | Ids in addresses (/api/files/{id}, /api/jobs/{id}, /api/history/{id}) | Random ids chosen by the server. | Owner |
-| E6 | Sign-in, registration, codes, passkeys | The pages and calls of step 5. | Anyone |
+| E6 | Sign-in, registration, codes, passkeys | The sign-in, registration, code, passkey and reset pages and calls. | Anyone |
 | E7 | Administrator pages | Records and audit log (step 6). | Administrator |
 | E8 | File content given to a processing program | The bytes of an uploaded file reach LibreOffice, PDFium, pypdf, Tesseract or our own programs. | Untrusted by design |
 | E9 | Private storage folder and database on disk | Reached only by the server process. | Server operator |
@@ -67,7 +67,7 @@ Security objectives: 6. Threats: 36. Security requirements: 29 before, 31 now. F
 | X-3 | Look-inside answers | Counts of hidden content; for black out, the details found, to the owner only, never stored. |
 | X-4 | History | File names and outcomes of the owner's own files. |
 | X-5 | Error answers | A code and one plain sentence; no path, version or stack trace. |
-| X-6 | Emails (step 5) | Codes and notices only. |
+| X-6 | Emails | Codes and notices only. |
 | X-7 | Audit log and server log | Actions with ids, never names or content. |
 
 ## Protected resources
@@ -92,23 +92,23 @@ DREAD: Damage / Reproducibility / Exploitability / Affected users / Discoverabil
 | T-01 | Cross-site scripting | T, I, E | 3/2/2/3/3 = 13 | High | SR-21, SR-30 | Screens · Text from names and files | 5 | built |
 | T-02 | SQL injection | T, I, E | 3/2/2/3/3 = 13 | High | SR-31 | Server · Ids and choices | 3 | built |
 | T-03 | Canonicalization attacks | T, I | 3/2/2/3/2 = 12 | High | SR-10 | Step 3 · File and choices | 3 | built |
-| T-04 | Query string manipulation | T, I, E | 3/3/3/3/3 = 15 | High | SR-04, SR-05, SR-31 | Database | 1 | partly: The owner check needs accounts (step 5). |
+| T-04 | Query string manipulation | T, I, E | 3/3/3/3/3 = 15 | High | SR-04, SR-05, SR-31 | Database | 2 | built |
 | T-05 | Form field manipulation | T, E | 3/3/3/3/3 = 15 | High | SR-08, SR-15, SR-31 | Step 5 · Cleaning choices | 4 | built |
 | T-06 | Network eavesdropping | I | 3/2/2/3/2 = 12 | High | SR-21 | Step 8 · Report and download | 1 | partly: A header check on the deployed site (step 8). |
-| T-07 | Brute force attacks | S | 3/3/2/2/3 = 13 | High | SR-01, SR-02 | Step 1 · Sign-in details | 0 | planned: Accounts (step 5). |
-| T-08 | Dictionary attacks | S | 3/3/2/3/3 = 14 | High | SR-01, SR-02, SR-27 | Step 2 · Second step and passkeys | 0 | planned: Accounts (step 5). |
-| T-09 | Disclosure of confidential data | I | 3/2/2/3/2 = 12 | High | SR-04, SR-11, SR-19 | Step 4 · Private files | 4 | partly: The owner check needs accounts (step 5). |
+| T-07 | Brute force attacks | S | 3/3/2/2/3 = 13 | High | SR-01, SR-02 | Step 1 · Sign-in details | 3 | built |
+| T-08 | Dictionary attacks | S | 3/3/2/3/3 = 14 | High | SR-01, SR-02, SR-27 | Step 2 · Second step and passkeys | 3 | built |
+| T-09 | Disclosure of confidential data | I | 3/2/2/3/2 = 12 | High | SR-04, SR-11, SR-19 | Step 4 · Private files | 5 | partly: Text in a result is only as safe as the cleaning the owner chose; outside services are not used. |
 | T-10 | Data tampering | T | 3/1/1/3/1 = 9 | Medium | SR-20 | Step 10 · Audit log | 2 | built |
 | T-11 | Retrieval of clear text configuration secrets | I, E | 3/3/3/3/2 = 14 | High | SR-22 | Server · Keys and settings | 3 | built |
 | T-12 | Over-privileged process and service accounts | E | 3/1/1/3/1 = 9 | Medium | SR-13 | Steps 5 and 7 · Into and out of the sandbox | 1 | partly: A separate user and container for the programs (deployment). |
 | T-13 | Accessing sensitive data in storage | I | 3/1/1/3/1 = 9 | Medium | SR-10, SR-11, SR-18 | Step 4 · Private files | 3 | built |
 | T-14 | Accessing sensitive data in memory | I | 2/1/1/2/1 = 7 | Low | SR-12, SR-13 | Steps 5 and 7 · Into and out of the sandbox | 2 | built |
-| T-15 | Information disclosure | I | 2/3/3/2/3 = 13 | High | SR-04, SR-19, SR-23, SR-26 | Database | 1 | partly: Same answers for known and unknown emails (step 5). |
-| T-16 | Session hijacking | S, E | 3/2/2/2/2 = 11 | Medium | SR-03, SR-21 | Step 1 · Sign-in and sessions | 2 | partly: Sessions (step 5). |
-| T-17 | Session replay | S | 3/2/1/2/2 = 10 | Medium | SR-03, SR-28 | Step 1 · Sign-in and sessions | 0 | planned: Sessions and passkeys (step 5). |
+| T-15 | Information disclosure | I | 2/3/3/2/3 = 13 | High | SR-04, SR-19, SR-23, SR-26 | Database | 3 | partly: Response times of known and unknown emails are made similar, not measured. |
+| T-16 | Session hijacking | S, E | 3/2/2/2/2 = 11 | Medium | SR-03, SR-21 | Step 1 · Sign-in and sessions | 4 | partly: The Secure cookie and HTTPS are checked on the deployed site (step 8). |
+| T-17 | Session replay | S | 3/2/1/2/2 = 10 | Medium | SR-03, SR-28 | Step 1 · Sign-in and sessions | 3 | built |
 | T-18 | Revealing sensitive system or application details | I | 1/3/3/3/3 = 13 | High | SR-23 | Server · Keys and settings | 4 | built |
 | T-19 | Denial of service attacks | D | 2/3/3/3/3 = 14 | High | SR-09, SR-12, SR-14 | Step 3 · Upload gate | 6 | built |
-| T-20 | User denies performing an operation | R | 1/3/3/1/2 = 10 | Medium | SR-20 | Step 10 · Audit log | 1 | partly: Lines carry the person once accounts exist (step 5). |
+| T-20 | User denies performing an operation | R | 1/3/3/1/2 = 10 | Medium | SR-20 | Step 10 · Audit log | 3 | partly: Lines carry the user id; a signed record of each action is not planned. |
 | T-21 | Attacker exploits an application without trace | R | 2/3/2/3/2 = 12 | High | SR-20 | Job manager | 1 | built |
 | D-01 | A program renamed as a document | T, S | 3/3/3/3/3 = 15 | High | SR-08 | Step 3 · File and choices | 3 | built |
 | D-02 | A zip, Office or picture bomb | D | 2/3/3/3/3 = 14 | High | SR-09, SR-14 | Step 3 · Upload gate | 4 | built |
@@ -117,13 +117,13 @@ DREAD: Damage / Reproducibility / Exploitability / Affected users / Discoverabil
 | D-05 | Hidden data reaches the people a file is shared with | I | 2/3/3/2/2 = 12 | High | SR-15 | Step 5 · Runner (sandbox) | 4 | built |
 | D-06 | Blacked-out text is only covered | I | 3/3/3/2/2 = 13 | High | SR-16 | Step 5 · Runner (sandbox) | 3 | built |
 | D-07 | Document text leaves for an outside service | I | 3/3/2/2/2 = 12 | High | SR-17 | Step 6 · Outside OCR | 2 | built |
-| D-08 | Another person's file through its id | I, E | 3/3/3/3/3 = 15 | High | SR-04, SR-05, SR-07 | Database | 1 | partly: The owner check needs accounts (step 5); ids are random today. |
+| D-08 | Another person's file through its id | I, E | 3/3/3/3/3 = 15 | High | SR-04, SR-05, SR-07 | Database | 3 | built |
 | D-09 | Files kept too long | I | 2/2/1/3/1 = 9 | Medium | SR-18 | Step 9 · Deletion timer | 3 | built |
-| D-10 | An administrator reads documents | I, E | 3/2/2/3/2 = 12 | High | SR-06 | Database | 0 | planned: Roles and administrator pages (step 6). |
-| D-11 | A one-time code is guessed, or a mailbox is flooded | S, D | 3/2/2/2/3 = 12 | High | SR-25 | Step 2 · One-time codes by email | 0 | planned: Accounts (step 5). |
-| D-12 | Forgot password takes over an account | S, E, I | 3/2/2/2/3 = 12 | High | SR-26, SR-28 | Step 2 · Forgot password | 0 | planned: Accounts (step 5). |
-| D-13 | A fake site collects codes or passkey sign-ins | S | 3/2/2/2/2 = 11 | Medium | SR-21, SR-28 | Step 2 · Second step and passkeys | 0 | planned: Passkeys (step 5). |
-| D-14 | Changes made at an open session | S, R | 3/2/3/1/2 = 11 | Medium | SR-27, SR-29 | Step 2 · Account changes | 0 | planned: Accounts (step 5). |
+| D-10 | An administrator reads documents | I, E | 3/2/2/3/2 = 12 | High | SR-06 | Database | 1 | built: The administrator pages are finished in step 6; the calls and their role check are tested. |
+| D-11 | A one-time code is guessed, or a mailbox is flooded | S, D | 3/2/2/2/3 = 12 | High | SR-25 | Step 2 · One-time codes by email | 3 | built |
+| D-12 | Forgot password takes over an account | S, E, I | 3/2/2/2/3 = 12 | High | SR-26, SR-28 | Step 2 · Forgot password | 4 | built |
+| D-13 | A fake site collects codes or passkey sign-ins | S | 3/2/2/2/2 = 11 | Medium | SR-21, SR-28 | Step 2 · Second step and passkeys | 1 | partly: A person can still type an emailed code into a fake site; only a passkey is bound to our domain. HTTPS at step 8. |
+| D-14 | Changes made at an open session | S, R | 3/2/3/1/2 = 11 | Medium | SR-27, SR-29 | Step 2 · Account changes | 5 | built |
 | D-15 | A file that makes a search pattern run for minutes | D | 2/3/2/3/2 = 12 | High | SR-12 | Step 5 · Runner (sandbox) | 2 | built |
 
 ## The paper's vulnerabilities in Doc2All
@@ -138,17 +138,17 @@ DREAD: Damage / Reproducibility / Exploitability / Affected users / Discoverabil
 | V-06 | Storing clear text credentials in configuration files | Keys come from the environment; .env and key files are ignored by git. | SR-22 | not present |
 | V-07 | Passing clear text credentials over the network | HTTPS only outside development. | SR-21 | checked at deployment |
 | V-08 | Permitting over-privileged accounts | Programs refuse to run under an administrator account. | SR-13 | partly (container at deployment) |
-| V-09 | Permitting prolonged session lifetime | 30 minutes without activity. | SR-03 | planned (step 5) |
+| V-09 | Permitting prolonged session lifetime | 30 minutes without activity; tested. | SR-03 | not present |
 | V-10 | Relying on a single gatekeeper | The gate, the look inside, the separate program and the rescan each check again. | SR-08, SR-14, SR-15 | not present |
 | V-11 | Failing to limit database access to specified stored procedures | The audit table refuses changes and deletions from the application. | SR-20 | not present |
 | V-12 | Storing clear text configuration data | Same as V-06. | SR-22 | not present |
 | V-13 | Using over-privileged process and service accounts | Same as V-08. | SR-13 | partly (container at deployment) |
-| V-14 | Storing secrets in clear text | Passwords and codes will be stored as hashes only. | SR-01, SR-25 | planned (step 5) |
+| V-14 | Storing secrets in clear text | Passwords are Argon2id hashes, codes keyed hashes; tested. | SR-01, SR-25 | not present |
 | V-15 | Passing sensitive data in clear text over networks | HTTPS only; emails carry codes, never content. | SR-17, SR-21 | checked at deployment |
 | V-16 | Passing session identifiers over unencrypted channels | Secure cookies outside development. | SR-21 | checked at deployment |
-| V-17 | Permitting prolonged session lifetime | Same as V-09. | SR-03 | planned (step 5) |
+| V-17 | Permitting prolonged session lifetime | Same as V-09. | SR-03 | not present |
 | V-18 | Revealing too much information to the client | One plain sentence per refusal; counts instead of values. | SR-19, SR-23 | not present |
-| V-19 | Failing to audit failed logons | Refused uploads and failed checks are recorded; failed sign-ins will be. | SR-20 | planned (step 5) |
+| V-19 | Failing to audit failed logons | Refused uploads, failed checks and failed sign-ins are recorded; tested. | SR-20 | not present |
 
 ## Threat trees
 
@@ -158,8 +158,8 @@ DREAD: Damage / Reproducibility / Exploitability / Affected users / Discoverabil
   - 1.1 Guess it: *128-bit random ids (SR-05)*
   - 1.2 Find it in a log, a report or an email: *Logs and emails hold ids only for the owner, never names (SR-19, SR-17)*
 - 2 Ask for it
-  - 2.1 Without signing in: *Sign-in on every call (SR-07), step 5*
-  - 2.2 As another user: *Owner check answers 'not found' (SR-04), step 5*
+  - 2.1 Without signing in: *Sign-in on every call (SR-07)*
+  - 2.2 As another user: *Owner check answers 'not found' (SR-04)*
   - 2.3 As an administrator: *Administrators never see names or contents (SR-06)*
 - 3 Read it from the disk
   - 3.1 Through the web server: *Private folder that is never served (SR-10, SR-11)*

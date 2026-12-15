@@ -1,6 +1,7 @@
 """The calls for files and work (docs/design/server-interfaces.md). Answers look like docs/design/api-examples.md.
 
-Not yet checked here: who is asking. Accounts bring the sign-in and the owner check.
+Every call needs a signed-in user (settings), and every file and job is looked up only among the user's own: another
+person's item is "not found", exactly like one that does not exist (SR-04).
 """
 import re
 import tempfile
@@ -130,15 +131,15 @@ def _ms(moment):
     return int(moment.timestamp() * 1000)
 
 
-def _live_file(file_id):
-    record = get_object_or_404(StoredFile, pk=file_id)
+def _live_file(request, file_id):
+    record = get_object_or_404(StoredFile, pk=file_id, owner=request.user)  # the owner check (SR-04)
     if record.gone:
         raise Problem(404, "not_found", "This file was deleted.")
     return record
 
 
-def _job(job_id):
-    job = get_object_or_404(Job.objects.select_related("file"), pk=job_id)
+def _job(request, job_id):
+    job = get_object_or_404(Job.objects.select_related("file"), pk=job_id, owner=request.user)  # the owner check (SR-04)
     # A job cut off by a server restart must not look busy for ever. A waiting job may wait for others first.
     patience = settings.CONVERTER_TIMEOUT * (3 if job.status == Job.RUNNING else settings.MAX_ACTIVE_JOBS + 3)
     if job.status in (Job.WAITING, Job.RUNNING) and timezone.now() - job.started_at > timedelta(seconds=patience):
@@ -151,27 +152,28 @@ def _job(job_id):
 @parser_classes([MultiPartParser])
 def upload(request):
     storage.purge_expired()
-    limits.count("upload", request, settings.UPLOADS_PER_HOUR, message=f"That is {settings.UPLOADS_PER_HOUR} uploads in an hour. Try again later.")
+    limits.count("upload", request, settings.UPLOADS_PER_HOUR, who=f"user:{request.user.id}",  # per user (SR-09)
+                 message=f"That is {settings.UPLOADS_PER_HOUR} uploads in an hour. Try again later.")
     sent = request.FILES.get("file")
     if sent is None:
         raise Problem(400, "no_file", "Choose a file.")
     try:
         name, kind = gate.check(sent)
     except gate.Refused as refusal:
-        audit.record("Upload", "Refused")
+        audit.record("Upload", "Refused", actor=request.user.id)
         raise Problem(400, "refused", str(refusal)) from None
-    record = storage.save(sent.chunks(), shown_name=name, kind=kind)
-    audit.record("Upload", target=record.id)
+    record = storage.save(sent.chunks(), shown_name=name, kind=kind, owner_id=request.user.id)
+    audit.record("Upload", target=record.id, actor=request.user.id)
     return Response({"id": record.id, "name": name, "kind": kind, "size": record.size, "expiresAt": _ms(record.delete_after),
                      "allowed": gate.READY[kind], "soon": gate.SOON[kind]})
 
 
 @api_view(["DELETE"])
 def delete_file(request, file_id):
-    record = _live_file(file_id)
+    record = _live_file(request, file_id)
     source = record.job.file if record.job else record
     storage.remove_with_results(source)
-    audit.record("Delete file", target=source.id)
+    audit.record("Delete file", target=source.id, actor=request.user.id)
     return Response({"deletedAt": _ms(timezone.now())})
 
 
@@ -185,7 +187,7 @@ def attachment(name):
 @api_view(["GET"])
 def download(request, file_id):
     storage.purge_expired()
-    record = _live_file(file_id)
+    record = _live_file(request, file_id)
     try:
         content = open(storage.path_of(record), "rb")
     except FileNotFoundError:
@@ -193,14 +195,14 @@ def download(request, file_id):
     response = FileResponse(content, content_type=TYPES.get(record.kind, "application/octet-stream"))
     response["Content-Disposition"] = attachment(record.shown_name)
     response["Content-Security-Policy"] = "default-src 'none'; sandbox"  # shown by mistake, it can run nothing
-    audit.record("Download", target=record.id)
+    audit.record("Download", target=record.id, actor=request.user.id)
     return response
 
 
 @api_view(["GET"])
 def check_file(request, file_id):
     """Opens a copy in the separate cleaning program and lists what is hidden. Nothing found is saved."""
-    record = _live_file(file_id)
+    record = _live_file(request, file_id)
     if record.job or "clean" not in gate.READY[record.kind]:
         raise Problem(400, "not_ready", "That cannot be done with this file yet.")
     limits.count("check", request, settings.CHECKS_PER_HOUR, message="That is a lot of checks in an hour. Try again later.")
@@ -210,9 +212,9 @@ def check_file(request, file_id):
         try:
             found = tools.clean_file(copy, record.kind, folder)["found"]
         except tools.ToolError as problem:
-            audit.record("Check file", "Failed", record.id)
+            audit.record("Check file", "Failed", record.id, actor=request.user.id)
             raise Problem(400, "unreadable", str(problem)) from None
-    audit.record("Check file", target=record.id)
+    audit.record("Check file", target=record.id, actor=request.user.id)
     return Response({"groups": _groups(record.kind, found)})
 
 
@@ -223,7 +225,7 @@ MATCH_LABELS = {"ids": "ID", "phones": "Phone", "emails": "Email"}
 def file_matches(request, file_id):
     """Finds ID numbers, phones and emails in a copy, in the separate black out program, for the owner to choose.
     The values are in this answer only: never saved, never logged, never in the audit line (SR-19)."""
-    record = _live_file(file_id)
+    record = _live_file(request, file_id)
     if record.job or "blackout" not in gate.READY[record.kind]:
         raise Problem(400, "not_ready", "That cannot be done with this file yet.")
     limits.count("check", request, settings.CHECKS_PER_HOUR, message="That is a lot of checks in an hour. Try again later.")
@@ -233,9 +235,9 @@ def file_matches(request, file_id):
         try:
             found = tools.blackout(copy, record.kind, folder)["matches"]
         except tools.ToolError as problem:
-            audit.record("Find personal details", "Failed", record.id)
+            audit.record("Find personal details", "Failed", record.id, actor=request.user.id)
             raise Problem(400, "unreadable", str(problem)) from None
-    audit.record("Find personal details", target=record.id)
+    audit.record("Find personal details", target=record.id, actor=request.user.id)
     matches = [{"id": f"m{n + 1}", "kind": m["kind"], "label": MATCH_LABELS[m["kind"]], "value": m["value"]} for n, m in enumerate(found)]
     return Response({"title": record.shown_name, "person": "", "matches": matches})
 
@@ -243,7 +245,7 @@ def file_matches(request, file_id):
 @api_view(["POST"])
 def start_job(request):
     data = request.data if isinstance(request.data, dict) else {}
-    record = _live_file(str(data.get("fileId", "")))
+    record = _live_file(request, str(data.get("fileId", "")))
     asked = data.get("actions")
     if not isinstance(asked, list) or not asked:
         raise Problem(400, "no_action", "Choose what to do with the file.")
@@ -267,7 +269,7 @@ def start_job(request):
         raise Problem(400, "bad_blackout", "The list of things to black out is not right.")
     # clean first, then black out, then convert: the PDF is made from the clean, blacked-out copy
     actions = [a for a in ("clean", "blackout", "convert", "scan") if a in asked]
-    job = Job.objects.create(file=record, actions=actions, keep=keep if "clean" in actions else [],
+    job = Job.objects.create(owner=request.user, file=record, actions=actions, keep=keep if "clean" in actions else [],
                              blackout=sorted(set(blackout), key=lambda b: int(b[1:])) if "blackout" in actions else [])
     work.start(job)
     return Response({"id": job.id})
@@ -275,7 +277,7 @@ def start_job(request):
 
 @api_view(["GET"])
 def job_state(request, job_id):
-    job = _job(job_id)
+    job = _job(request, job_id)
     status = job.status if job.status in (Job.DONE, Job.FAILED) else "working"
     labels = [label or ", ".join(DOING[a] for a in job.actions) for label in STEPS]
     steps = [{"label": label, "state": "done" if i < job.stage else "now" if i == job.stage else "waiting"} for i, label in enumerate(labels)]
@@ -284,7 +286,7 @@ def job_state(request, job_id):
 
 @api_view(["GET"])
 def report(request, job_id):
-    job = _job(job_id)
+    job = _job(request, job_id)
     found = getattr(job, "report", None)
     if found is None:
         raise Problem(404, "not_ready", "The report is not ready yet.")
@@ -302,7 +304,7 @@ def report(request, job_id):
 def history(request):
     storage.purge_expired()
     latest = {}
-    for job in Job.objects.filter(report__isnull=False).select_related("file", "report").order_by("started_at"):
+    for job in Job.objects.filter(owner=request.user, report__isnull=False).select_related("file", "report").order_by("started_at"):
         latest[job.file_id] = job
     items = []
     for job in sorted(latest.values(), key=lambda j: j.started_at, reverse=True):
@@ -315,8 +317,8 @@ def history(request):
 
 @api_view(["DELETE"])
 def remove_history(request, job_id):
-    source = _job(job_id).file
+    source = _job(request, job_id).file
     storage.remove_with_results(source)
-    audit.record("Remove from history", target=source.id)
+    audit.record("Remove from history", target=source.id, actor=request.user.id)
     source.delete()  # takes its jobs, results, reports and findings with it
     return Response({"ok": True})

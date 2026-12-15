@@ -217,7 +217,7 @@ def _keep(job_id, content, kind, found, outcome, suffix=""):
             _finish(job_id, Job.FAILED, "failed", {"deleted_meanwhile": 1}, error="deleted")
             return
         name = f"{PurePath(job.file.shown_name).stem[:100]}{suffix}.{kind}"
-        storage.save([content] if isinstance(content, bytes) else content, shown_name=name, kind=kind, job=job, delete_after=job.file.delete_after)
+        storage.save([content] if isinstance(content, bytes) else content, shown_name=name, kind=kind, owner_id=job.owner_id, job=job, delete_after=job.file.delete_after)
         _finish(job_id, Job.DONE, outcome, found)
 
 
@@ -227,6 +227,9 @@ def _finish(job_id, status, result, found, error=""):
         return
     report, _ = Report.objects.get_or_create(job_id=job_id, defaults={"result": result})
     Finding.objects.bulk_create(Finding(report=report, kind=kind, how_many=n) for kind, n in found.items())
-    target, actions = Job.objects.values_list("file_id", "actions").get(pk=job_id)
+    target, actions, owner_id = Job.objects.values_list("file_id", "actions", "owner_id").get(pk=job_id)
     for action in actions:  # one line for each thing done, as the design lists them
-        audit.record(f"{action.capitalize()} file", "OK" if status == Job.DONE else "Failed", target)
+        audit.record(f"{action.capitalize()} file", "OK" if status == Job.DONE else "Failed", target, actor=owner_id or "")
+    if status == Job.DONE and owner_id:
+        from accounts import notices  # late: accounts needs the files models first
+        notices.file_ready(owner_id, StoredFile.objects.get(pk=target))

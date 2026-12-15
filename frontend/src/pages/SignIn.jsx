@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { api } from '../api/calls.js'
-import { isDemo } from '../api/client.js'
+import { isDemo, onThisComputer } from '../api/client.js'
 import { Alert, AuthLayout, Field, useAction } from '../components/ui.jsx'
 import { readCookie, writeCookie } from '../lib/helpers.js'
 import { useSession } from '../state/session.jsx'
@@ -76,9 +76,9 @@ export default function SignIn() {
         <Link to="/create-account">Create account</Link>
       </div>
       <span className="note">Five wrong tries lock the account for 15 minutes.</span>
-      {isDemo && (
+      {(isDemo || onThisComputer) && (
         <div className="demohint">
-          Demo:{' '}
+          {isDemo ? 'Demo:' : 'Made-up accounts:'}{' '}
           <button className="link small" onClick={() => fill('amos@example.com')}>
             fill in the user
           </button>

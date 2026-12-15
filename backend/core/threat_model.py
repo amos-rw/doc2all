@@ -19,7 +19,7 @@ REPORT = ROOT / "docs" / "02-doc2all-report.md"
 STRIDE = {"S": "Spoofing", "T": "Tampering", "R": "Repudiation", "I": "Information disclosure", "D": "Denial of service",
           "E": "Elevation of privilege"}
 NEW_ROWS = {"Screens · Text from names and files", "Server · Ids and choices", "Server · Keys and settings"}
-NEW_TEST_MODULE = "files.test_paper_threats"
+NEW_TEST_MODULE = ("files.test_paper_threats", "accounts.")  # tests added after the "before" measure
 
 
 def load():

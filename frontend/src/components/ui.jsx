@@ -1,7 +1,7 @@
 // The small pieces every page is made of.
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { isDemo } from '../api/client.js'
+import { isDemo, onThisComputer } from '../api/client.js'
 import Cat from './Cat.jsx'
 
 const svg = (size, width, children) => (
@@ -109,7 +109,13 @@ export const Alert = ({ tone = 'bad', children }) => (
   </div>
 )
 
-export const DemoHint = ({ children }) => (isDemo ? <div className="demohint">Demo: {children}</div> : null)
+// In demo mode every code is 123456. On a developer's computer the server prints each email in its window.
+export const DemoHint = ({ children }) =>
+  isDemo ? (
+    <div className="demohint">Demo: {children}</div>
+  ) : onThisComputer ? (
+    <div className="demohint">On this computer: the email with the code is printed in the server window.</div>
+  ) : null
 
 export function Dialog({ title, sub, mood = 'hello', onClose, children }) {
   const ref = useRef(null)

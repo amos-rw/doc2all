@@ -16,6 +16,7 @@ from django.test import Client, SimpleTestCase, override_settings
 from django.utils import timezone
 from pypdf import PdfReader
 
+from accounts.testing import sign_in
 from core import audit, tools
 from core.models import AuditLine
 
@@ -748,6 +749,7 @@ class FormTokenTests(FilesCase):
 
     def test_our_page_with_its_token_is_accepted_another_site_is_not(self):
         browser = Client(enforce_csrf_checks=True)
+        sign_in(browser, self.user)
         token = browser.get("/api/session").json()["formToken"]
         ours = self.post(browser, HTTP_X_CSRFTOKEN=token, HTTP_ORIGIN="http://testserver")
         theirs = self.post(browser, HTTP_X_CSRFTOKEN=token, HTTP_ORIGIN="https://stranger.example")

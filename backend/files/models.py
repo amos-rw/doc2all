@@ -1,6 +1,6 @@
 """Files, the work done on them, and the safety report (docs/design/data-model.md).
 
-There is no owner yet: it arrives with the accounts, together with the owner check.
+Every file and job has an owner, checked on every request (SR-04).
 """
 import secrets
 
@@ -16,6 +16,7 @@ class StoredFile(models.Model):
     """The record of one file. The content sits in the private folder under another random name."""
 
     id = models.CharField(primary_key=True, max_length=22, default=new_id, editable=False)
+    owner = models.ForeignKey("accounts.User", null=True, on_delete=models.CASCADE, related_name="files")  # empty only for files from before accounts
     job = models.ForeignKey("Job", null=True, blank=True, on_delete=models.CASCADE, related_name="results")  # set for a result
     shown_name = models.CharField(max_length=120)  # for display only, never a path
     stored_name = models.CharField(max_length=32, unique=True)
@@ -34,6 +35,7 @@ class Job(models.Model):
     WAITING, RUNNING, DONE, FAILED = "waiting", "running", "done", "failed"
 
     id = models.CharField(primary_key=True, max_length=22, default=new_id, editable=False)
+    owner = models.ForeignKey("accounts.User", null=True, on_delete=models.CASCADE, related_name="jobs")
     file = models.ForeignKey(StoredFile, on_delete=models.CASCADE, related_name="jobs")  # the upload
     actions = models.JSONField(default=list)
     keep = models.JSONField(default=list)  # cleaning groups the user keeps; "active" is never among them

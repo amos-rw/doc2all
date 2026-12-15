@@ -5,10 +5,12 @@ import shutil
 import tempfile
 import threading
 import time
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
 from django.db import connection
+from django.utils import timezone
 
 from core import limits, tools
 
@@ -21,8 +23,14 @@ LEFT_OVER_AFTER = 3600
 
 
 def tidy():
+    from accounts import auth, codes  # late: accounts needs the files models first
+    from accounts.models import Session, User
     storage.purge_expired()
     limits.forget_old()
+    codes.forget_old()
+    now = timezone.now()
+    Session.objects.filter(last_seen_at__lt=now - auth.IDLE).delete()  # ended after 30 minutes idle (SR-03)
+    User.objects.filter(email_confirmed_at__isnull=True, created_at__lt=now - timedelta(hours=24)).delete()  # never confirmed
     old = time.time() - LEFT_OVER_AFTER
     folder = Path(settings.PRIVATE_FILES_DIR)
     if folder.is_dir():  # content without a record, left by a crash

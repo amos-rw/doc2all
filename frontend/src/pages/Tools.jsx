@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/calls.js'
-import { isDemo, realFiles } from '../api/client.js'
+import { isDemo, onThisComputer } from '../api/client.js'
 import { useRefreshNotices } from '../components/Layout.jsx'
 import { Alert, Corner, Dialog, Icon, Pill, Steps, useAction } from '../components/ui.jsx'
 import { playDone, size } from '../lib/helpers.js'
@@ -255,9 +255,9 @@ export default function Tools() {
           }}
         />
       </label>
-      {realFiles && isDemo && !file && <div className="demohint">Upload and convert are real. Made-up files to try are in the folder samples/public.</div>}
+      {onThisComputer && !file && <div className="demohint">Upload and convert are real. Made-up files to try are in the folder samples/public.</div>}
       {file && file.allowed.length === 0 && <p className="note">I saved this file, but nothing can be done with this kind yet.</p>}
-      {!realFiles && !file && (
+      {isDemo && !file && (
         <div className="demohint">
           Demo files:{' '}
           {SAMPLES.map((s) => (

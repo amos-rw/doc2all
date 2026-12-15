@@ -34,6 +34,6 @@ kept as an automated test. Tested on 15 December 2026 on Windows 11 with Django 
 
 ## Open
 
-Eight threats wait for later steps and say which in the model: password guessing, dictionary attacks, sessions and
-passkeys, other people's files with real accounts (step 5), administrator pages (step 6), and the header check on the
-deployed site (step 8). Coverage measured by the app: requirements 36/36, design 36/36, testing 28/36 (77.78%).
+When this page was written, eight threats waited for accounts. Step 5 tested them ([accounts](accounts.md)). Eight stay
+partly tested; the model says what is missing in each, mostly the deployed site (step 8). Coverage measured by the app
+after step 5: requirements 36/36, design 36/36, testing 36/36 (28 fully, 8 partly).

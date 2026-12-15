@@ -10,12 +10,23 @@ from .errors import Problem
 from .models import Attempt
 
 
-def count(kind, request, most, within=timedelta(hours=1), message="Too many tries. Try again later."):
-    """Counts one try by this network address, or refuses it. With accounts, the user is counted too."""
-    who = keyed_hash(f"address:{request.META.get('REMOTE_ADDR', '')}")
-    if Attempt.objects.filter(kind=kind, who_hash=who, at__gt=timezone.now() - within).count() >= most:
-        raise Problem(429, "too_many", message)
-    Attempt.objects.create(kind=kind, who_hash=who)
+def _who(request, who):
+    return keyed_hash(who or f"address:{request.META.get('REMOTE_ADDR', '')}")  # never the address or email itself
+
+
+def recent(kind, request, within, who=None):
+    return Attempt.objects.filter(kind=kind, who_hash=_who(request, who), at__gt=timezone.now() - within)
+
+
+def add(kind, request, who=None):
+    Attempt.objects.create(kind=kind, who_hash=_who(request, who))
+
+
+def count(kind, request, most, within=timedelta(hours=1), message="Too many tries. Try again later.", who=None, code="too_many"):
+    """Counts one try, by this network address or by `who` (an email or a user), or refuses it."""
+    if recent(kind, request, within, who).count() >= most:
+        raise Problem(429, code, message)
+    add(kind, request, who)
 
 
 def forget_old():

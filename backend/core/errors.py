@@ -3,10 +3,11 @@ from rest_framework.exceptions import APIException
 
 
 class Problem(APIException):
-    def __init__(self, status_code, code, message):
+    def __init__(self, status_code, code, message, extra=None):
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.extra = extra or {}  # plain values the page needs, such as how long to wait
         super().__init__(message)
 
 
@@ -20,7 +21,7 @@ def handler(error, context):
     if response is None:
         return None  # an unexpected error: Django answers 500, without details outside development
     if isinstance(error, Problem):
-        response.data = {"error": error.code, "message": error.message}
+        response.data = {"error": error.code, "message": error.message, **error.extra}
     else:
         code, message = PLAIN.get(response.status_code, ("refused", "The request was refused."))
         response.data = {"error": code, "message": message}
