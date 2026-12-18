@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, useLocation, useParams } from 'react-router'
 import { api } from '../api/calls.js'
+import { isDemo } from '../api/client.js'
 import { createPasskeyOnDevice } from '../api/passkey.js'
+import { ChainKeyCard } from '../components/ChainKey.jsx'
 import { useRefreshNotices } from '../components/Layout.jsx'
 import { Alert, CodeInput, Corner, DemoHint, Dialog, Field, Icon, Pill, Strength, Toggle, useAction } from '../components/ui.jsx'
 import { ago, day, playDone } from '../lib/helpers.js'
@@ -102,6 +104,7 @@ function Security({ me, change, busy, reload }) {
           <Toggle label="Email code" on={me.emailCode} disabled={busy} onChange={setCodes} />
         </div>
       </section>
+      {!isDemo && <ChainKeyCard refreshAll={refreshNotices} />}
       <section className="card">
         <div className="rowx">
           <div>

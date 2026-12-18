@@ -1,7 +1,8 @@
-// Screen 3: the second step, with a passkey or an emailed code.
+// Screen 3: the second step, with a passkey, a blockchain key or an emailed code.
 import { useState } from 'react'
 import { api } from '../api/calls.js'
 import { usePasskeyOnDevice } from '../api/passkey.js'
+import { CodeToSign } from '../components/ChainKey.jsx'
 import { Alert, AuthLayout, CodeInput, DemoHint, Icon, useAction } from '../components/ui.jsx'
 import { useSession } from '../state/session.jsx'
 
@@ -10,7 +11,7 @@ export default function SecondStep() {
   const [view, setView] = useState('choose')
   const [code, setCode] = useState('')
   const [busy, error, run, setError] = useAction()
-  const { passkey, emailCode } = session.methods
+  const { passkey, emailCode, chainKey } = session.methods
 
   const withPasskey = () => {
     setView('passkey')
@@ -61,6 +62,20 @@ export default function SecondStep() {
       </AuthLayout>
     )
   }
+  if (view === 'chain') {
+    return (
+      <AuthLayout mood="checking" say="Waiting for your key…">
+        <h1 className="m-h">Sign with your blockchain key</h1>
+        <CodeToSign ask={api.chainStart} check={async () => { const answer = await api.chainFinish(); return answer.state === 'waiting' ? null : answer }} onDone={setSession} tab="Sign in" />
+        <div className="links">
+          <button className="link" onClick={() => setView('choose')}>
+            Use another way
+          </button>
+          {back}
+        </div>
+      </AuthLayout>
+    )
+  }
   if (view === 'code') {
     return (
       <AuthLayout mood={error ? 'alert' : 'checking'} say="Check your email.">
@@ -106,7 +121,16 @@ export default function SecondStep() {
           </span>
         </button>
       )}
-      {passkey && emailCode && <div className="or">or</div>}
+      {chainKey && (
+        <button className="bigkey" onClick={() => setView('chain')}>
+          <span className="ic">{Icon.log}</span>
+          <span>
+            <b>Use my blockchain key</b>
+            <span>One sign-in, also for partner websites</span>
+          </span>
+        </button>
+      )}
+      {(passkey || chainKey) && emailCode && <div className="or">or</div>}
       {emailCode && (
         <button className="mbtn ghost" onClick={askCode} disabled={busy}>
           Email me a code

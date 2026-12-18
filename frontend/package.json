@@ -11,10 +11,13 @@
     "demo": "vite --mode demo",
     "build": "vite build",
     "preview": "vite preview",
+    "key": "vite build --config vite.wallet.config.js && vite preview --config vite.wallet.config.js",
     "test": "node scripts/contract.mjs"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "^5.3.0",
+    "@noble/curves": "^2.5.1",
+    "@noble/hashes": "^2.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.3"

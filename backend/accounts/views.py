@@ -71,7 +71,8 @@ def session_info(request):
     user = session.user
     signed_in = session.stage == Session.SIGNED_IN
     return {"state": "signed_in" if signed_in else "password_done", "formToken": token, "email": user.email, "emailMasked": _mask(user.email),
-            "role": user.role if signed_in else None, "methods": {"passkey": user.passkeys.exists(), "emailCode": user.email_code_step}}
+            "role": user.role if signed_in else None, "methods": {"passkey": user.passkeys.exists(), "emailCode": user.email_code_step,
+                                                                        "chainKey": hasattr(user, "chain_key")}}
 
 
 def _remember_device(request, user):

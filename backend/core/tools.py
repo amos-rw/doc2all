@@ -20,6 +20,7 @@ from django.conf import settings
 # name -> (setting that overrides, command name, usual Windows places)
 PROGRAMS = {
     "libreoffice": ("SOFFICE_PATH", "soffice", (r"C:\Program Files\LibreOffice\program\soffice.exe", r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")),
+    "multichaind": ("MULTICHAIN_PATH", "multichaind", (os.path.expandvars(r"%LOCALAPPDATA%\Doc2All\multichain\multichaind.exe"),)),
     "tesseract": ("TESSERACT_PATH", "tesseract", (r"C:\Program Files\Tesseract-OCR\tesseract.exe",)),
 }
 MAX_PROCESSES = 8
@@ -129,6 +130,47 @@ def run(command, timeout=None, folder=None, extra_env=None):
         if release:
             release()
     return process.returncode, output
+
+
+class Service:
+    """A program that keeps running beside the server, under the same memory and process limits."""
+
+    def __init__(self, process, release):
+        self.process, self._release = process, release
+
+    def end(self):
+        if self._release:
+            self._release()  # on Windows this also ends whatever is still running
+            self._release = None
+        elif self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait(timeout=20)
+
+
+def start_service(name, arguments, folder, log):
+    """Starts a long-running program of ours (a blockchain node). Its words go to the file `log`."""
+    program = find(name)
+    if not program:
+        raise ToolError(f"{name} is not installed on this server.")
+    if running_as_administrator():
+        raise ToolError("Start the server as a normal user, not as an administrator.")
+    with open(log, "wb") as words:
+        options = dict(stdout=words, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=clean_environment(folder), cwd=str(folder))
+        if WINDOWS:
+            process = subprocess.Popen([program, *arguments], creationflags=0x4 | subprocess.CREATE_NO_WINDOW, **options)
+            return Service(process, _limit_windows(process))
+        return Service(subprocess.Popen([program, *arguments], start_new_session=True, preexec_fn=_limit_elsewhere, **options), None)
+
+
+def multichain_create(chain, folder):
+    """Makes the settings of a new private blockchain in `folder`."""
+    program = find("multichaind")
+    if not program:
+        raise ToolError("MultiChain is not installed on this server.")
+    util = Path(program).with_name("multichain-util.exe" if WINDOWS else "multichain-util")
+    code, _output = run([str(util), "create", chain, f"-datadir={folder}"], folder=folder)
+    if code != 0:
+        raise ToolError("The blockchain could not be made.")
 
 
 # LibreOffice settings for opening files we do not trust.

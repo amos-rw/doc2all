@@ -24,6 +24,10 @@ docs/_cover.html
 uploads/
 media/
 private_files/
+
+# The blockchain nodes (their keys and data) and the second website's data
+chain_data/
+second_site/data/
 tmp/
 
 # Sample documents that contain real personal data (use made-up samples in samples/public/)
@@ -43,6 +47,7 @@ venv/
 # Node
 node_modules/
 dist/
+dist-wallet/
 build/
 
 # Editors and operating system

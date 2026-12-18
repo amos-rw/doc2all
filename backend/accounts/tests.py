@@ -108,7 +108,7 @@ class SignInTests(AccountCase):
 
     def test_a_wrong_email_and_a_wrong_password_get_the_same_answer(self):  # SR-02
         wrong_email = self.password_step("nobody@example.com").json()
-        wrong_password = self.password_step(password="not the password").json()
+        wrong_password = self.password_step(password=NEW_PASSWORD).json()
         self.assertEqual(wrong_email, wrong_password)
 
     def test_five_wrong_tries_lock_the_account_for_15_minutes(self):  # SR-02, AC-07
@@ -307,10 +307,11 @@ class ConfirmedChangeTests(AccountCase):
 
 class AccessTests(AccountCase):
     OPEN = {"session", "register", "register/confirm", "sign-in", "password/forgot", "password/reset/code", "password/reset/passkey",
-            "password/reset", "dev/health"}
+            "password/reset", "dev/health",
+            "chain/answer"}  # reads no cookie: the signature is the proof (sso/tests.py)
 
     def test_every_other_call_needs_a_sign_in(self):  # SR-07, AC-01
-        for pattern in get_resolver().url_patterns[0].url_patterns + get_resolver().url_patterns[1].url_patterns + get_resolver().url_patterns[2].url_patterns:
+        for pattern in [p for group in get_resolver().url_patterns for p in group.url_patterns]:  # every app, also new ones
             route = str(pattern.pattern)
             if route in self.OPEN:
                 continue

@@ -1,4 +1,4 @@
-// The 41 calls of docs/design/server-interfaces.md. The pages use only these.
+// The 41 calls of docs/design/server-interfaces.md, and those of docs/design/blockchain-sign-in.md. The pages use only these.
 import { request } from './client.js'
 
 const get = (path) => request('GET', path)
@@ -59,4 +59,12 @@ export const api = {
   // administrator
   auditLog: () => get('/api/admin/audit'),
   records: () => get('/api/admin/records'),
+
+  // sign in with a blockchain key (real server only, not in the demo)
+  chainStart: () => post('/api/sign-in/chain/start'),
+  chainFinish: () => post('/api/sign-in/chain/finish'),
+  chainKey: () => get('/api/me/chain-key'),
+  linkChainKey: (name) => post('/api/me/chain-key/link', { name }),
+  removeChainKey: () => del('/api/me/chain-key'),
+  ssoTicket: (site, state) => post('/api/sso/ticket', { site, state }),
 }

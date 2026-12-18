@@ -9,6 +9,8 @@ SECURITY = {
     "email_changed": "Your email was changed",
     "passkey_added": "A passkey was added: {name}",
     "passkey_removed": "A passkey was removed: {name}",
+    "chain_key_added": "A blockchain key was added: {name}",
+    "chain_key_removed": "A blockchain key was removed: {name}",
     "codes_on": "Email codes were switched on",
     "codes_off": "Email codes were switched off",
 }

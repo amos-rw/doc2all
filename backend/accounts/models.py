@@ -53,6 +53,7 @@ class Session(models.Model):
     reset_code_done = models.BooleanField(default=False)
     reset_passkey_done = models.BooleanField(default=False)
     device_name = models.CharField(max_length=40, blank=True)
+    chain_sid = models.CharField(max_length=32, blank=True)  # this visit's id on the blockchain, when a blockchain key opened it
     created_at = models.DateTimeField(default=timezone.now)
     last_seen_at = models.DateTimeField(default=timezone.now)
 

@@ -15,7 +15,7 @@ class DevHealthTests(SimpleTestCase):
         response = self.client.get("/api/dev/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["server"], "ok")
-        self.assertEqual(set(response.json()["tools"]), {"libreoffice", "tesseract"})
+        self.assertEqual(set(response.json()["tools"]), {"libreoffice", "tesseract", "multichaind"})
         self.assertTrue(all(isinstance(found, bool) for found in response.json()["tools"].values()))
 
     @override_settings(DEBUG=False)

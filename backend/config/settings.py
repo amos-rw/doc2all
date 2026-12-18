@@ -24,6 +24,7 @@ ALLOWED_HOSTS = [host for host in config("DJANGO_ALLOWED_HOSTS", default="localh
 # The processing programs. Empty means: find them (PATH, then the usual Windows place).
 SOFFICE_PATH = config("SOFFICE_PATH", default="")  # LibreOffice
 TESSERACT_PATH = config("TESSERACT_PATH", default="")
+MULTICHAIN_PATH = config("MULTICHAIN_PATH", default="")  # multichaind, for the blockchain sign-in
 TESSDATA_DIR = config("TESSDATA_DIR", default="")  # folder with the Tesseract language files (eng, fra, ...)
 CONVERTER_TIMEOUT = config("CONVERTER_TIMEOUT", default=60, cast=int)  # seconds one job may take (SR-12)
 CONVERTER_WORKDIR = config("CONVERTER_WORKDIR", default="")  # where temporary files go; empty = system temp folder
@@ -48,12 +49,19 @@ INSTALLED_APPS = [
     "core",
     "accounts",
     "files",
+    "sso",
 ]
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # Argon2id, slow and salted (SR-01)
 
 # Passkeys (SR-28) work only on this domain, from these page addresses.
 WEBAUTHN_RP_ID = config("WEBAUTHN_RP_ID", default="localhost")
 WEBAUTHN_ORIGINS = [o for o in config("WEBAUTHN_ORIGINS", default="http://localhost:5180").split(",") if o]
+
+# Sign in with a blockchain key (docs/design/blockchain-sign-in.md). The nodes' folder holds their keys: never in git.
+CHAIN_DIR = Path(config("CHAIN_DIR", default=str(BASE_DIR / "chain_data")))
+CHAIN_PORT = config("CHAIN_PORT", default=7810, cast=int)  # the nodes use this port, +10 and +20, and the port after each
+SSO_NAME = "doc2all"  # part of every message a key signs, so a signature is of no use anywhere else
+SSO_SITES = {"shop": config("SSO_SHOP_URL", default="http://127.0.0.1:8030/signed-in")}  # the only places a ticket is sent to
 
 # Email carries codes and notices only. On a developer's computer it is printed in the server window.
 EMAIL_BACKEND = config("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend" if DEBUG else "django.core.mail.backends.smtp.EmailBackend")

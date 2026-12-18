@@ -34,6 +34,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         for name in tools.PROGRAMS:
             path = tools.find(name)
+            if not path and name == "multichaind":
+                self.stdout.write("multichaind: not installed (only the sign-in with a blockchain key needs it)")
+                continue
             if not path:
                 raise CommandError(f"{name} is not installed.")
             self.stdout.write(f"{name}: {path}")

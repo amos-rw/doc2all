@@ -89,13 +89,29 @@ Every page uses the server. Make two made-up accounts once (this works only in d
 Try files with the made-up documents in `samples/public/`. A passkey works in a browser that offers one on `localhost`.
 `make_admin <email>` gives the administrator role; no page can.
 
+### Sign in with a blockchain key
+
+Optional: one sign-in for Doc2All and a small second website ([design](docs/design/blockchain-sign-in.md)). Needs
+[MultiChain 2.3.3](https://www.multichain.com/download-community/): unzip it into `%LOCALAPPDATA%\Doc2All\multichain`, or
+set `MULTICHAIN_PATH` in `.env`. Then start three more windows:
+
+```
+.venv\Scripts\python backend\manage.py run_chain
+npm.cmd --prefix frontend run key
+.venv\Scripts\python second_site\app.py
+```
+
+1. Make a key on the key page, <http://127.0.0.1:5190>.
+2. Connect it in Doc2All: **Settings**, **Add a blockchain key**.
+3. Sign out, open the second website, <http://127.0.0.1:8030>, and sign in with Doc2All.
+
 In the demo (`run demo`, no server) every code is `123456`, a passkey is pretended, and the **Demo** button makes time
 pass, adds a security notice or starts again.
 
 | To | Run |
 | --- | --- |
 | See every page without the server | `npm.cmd --prefix frontend run demo` |
-| Test the server and its protections | `.venv\Scripts\python backend\manage.py test core accounts files` |
+| Test the server and its protections | `.venv\Scripts\python backend\manage.py test core accounts files sso` |
 | Check the threat model and print its coverage | `.venv\Scripts\python backend\manage.py check_threat_model` |
 | Check that no audit line was altered | `.venv\Scripts\python backend\manage.py check_audit` |
 | Check the demo server against the design | `npm.cmd --prefix frontend test` |
@@ -108,8 +124,9 @@ pass, adds a security notice or starts again.
 
 | Folder | What is in it |
 | --- | --- |
-| `backend/` | The Django server: `core/` (programs, limits, audit), `accounts/` (sign-in, passkeys, notices), `files/` (upload, convert, history) |
-| `frontend/` | The React pages. `src/api/mock/` is the demo server |
+| `backend/` | The Django server: `core/` (programs, limits, audit), `accounts/` (sign-in, passkeys, notices), `files/` (upload, convert, history), `sso/` (sign-in with a blockchain key) |
+| `frontend/` | The React pages. `src/api/mock/` is the demo server, `wallet/` the key page |
+| `second_site/` | The Print Shop, a made-up second website for the one sign-in |
 | `docs/` | The report, the designs and the development plan |
 | `docs/design/` | Sources and builders for the diagram, the screens and the report |
 | `samples/public/` | Made-up test documents (never real personal data) |

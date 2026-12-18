@@ -4,6 +4,7 @@ import { isDemo } from './api/client.js'
 import DemoPanel from './components/DemoPanel.jsx'
 import Layout from './components/Layout.jsx'
 import { AuditLog, Records } from './pages/Admin.jsx'
+import Connect, { waitingConnection } from './pages/Connect.jsx'
 import CreateAccount from './pages/CreateAccount.jsx'
 import ForgotPassword from './pages/ForgotPassword.jsx'
 import History from './pages/History.jsx'
@@ -27,6 +28,7 @@ function Only({ who }) {
     user: state === 'signed_in' && role === 'user',
     admin: state === 'signed_in' && role === 'admin',
   }[who]
+  if (allowed && who === 'member' && waitingConnection()) return <Navigate to={waitingConnection()} replace /> // sent here by another website
   return allowed ? <Outlet /> : <Navigate to={homeFor(session)} replace />
 }
 
@@ -63,6 +65,7 @@ export default function App() {
                 </Route>
               </Route>
             </Route>
+            {!isDemo && <Route path="/connect/:site" element={<Connect />} />}
             {['privacy', 'cookies', 'about', 'files', 'terms', 'contact'].map((page) => (
               <Route key={page} path={`/${page}`} element={<Info page={page} />} />
             ))}

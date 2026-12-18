@@ -67,6 +67,7 @@ Protections that need an account, such as the owner check and the limit per user
 | Threat model (Usman and Niaz, 2018): 36 threats, checked by `check_threat_model` | yes | 36 of 36 tested (28 fully); most of the other 8 wait for deployment |
 | Accounts: register, code, sign-in, second step, passkeys, forgot password, sessions | yes; email is printed in the server window | yes |
 | Notices, settings, account deletion | yes | yes |
+| [Sign in with a blockchain key](design/blockchain-sign-in.md), and a second website (Tanriverdi, 2020) | yes, on one computer | [yes](testing/blockchain-sign-in.md), except nodes on separate servers (deployment) |
 | Administrator pages (read only) | yes | role and "no names" tested; step 6 finishes them |
 
 What was attacked, fixed and left open: [security testing of upload and convert](testing/upload-and-convert.md) and
